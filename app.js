@@ -218,7 +218,8 @@
     VIEW_CACHE.clear();
   };
 
-  const state = { view: 'm1', year: 2010, level: 'all', keyOnly: false, statsSubject: 1, mockSubject: 1, suppSubject: 1, paper: 0 };
+  const state = { view: 'm1', year: 2010, level: 'all', keyOnly: false, statsSubject: 1, mockSubject: 1, suppSubject: 1, paper: 0, mockSet: 'all', mockTodo: false };
+  let kbIdx = -1;
   const POSITION_KEY = 'kaoyanMath.position.v1';
   const VALID_VIEWS = ['m1', 'm2', 'm3', 'key', 'supp', 'wrong', 'stats', 'mock'];
   // 从英语/政治等板块切回数学时，恢复上次使用的科目与年份。
@@ -773,6 +774,15 @@
         continue;
       }
       if (onlyMissing && cur) continue;
+      if (src.at) {
+        const pScope = timerScope(pk);
+        for (const [ok, ov] of Object.entries(TIMERS)) {
+          if (ok !== pk && timerScope(ok) === pScope && ov && ov.at) {
+            ov.acc += Date.now() - ov.at;
+            ov.at = null;
+          }
+        }
+      }
       const same = cur && Math.round(cur.acc) === Math.round(src.acc) && (!cur.at === !src.at);
       if (same) continue;
       TIMERS[pk] = { acc: Math.round(src.acc), at: src.at };
@@ -948,10 +958,15 @@
     if (!appEl.querySelector('[data-timer], [data-scorefloat], [data-mock-time]')) return;
     paintTimers();
   }, 1000);
-  // 运行中每 5 秒落一次心跳，刷新后能判断是「还在用」还是「关了页面」
+  // 运行中每 5 秒落一次心跳，切后台或关闭前立即保存，刷新后不丢秒
   setInterval(() => {
     if (Object.values(TIMERS).some(t => t.at)) saveTimers();
   }, 5000);
+  const flushRunningTimers = () => {
+    if (Object.values(TIMERS).some(t => t.at)) saveTimers();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushRunningTimers(); });
+  window.addEventListener('pagehide', flushRunningTimers);
   // 浮卡里「未完成」显示几个题号跟窗口宽度有关，转屏或改窗口大小后重算
   let floatResizeTimer = 0;
   window.addEventListener('resize', () => {
@@ -1177,7 +1192,7 @@
     try { v = localStorage.getItem(FLOAT_FOLD_KEY); } catch (e) {}
     if (v === '1') return true;
     if (v === '0') return false;
-    return window.innerWidth <= 640;
+    return window.innerWidth <= 1360;
   }
   function setFloatFolded(fold) {
     try { localStorage.setItem(FLOAT_FOLD_KEY, fold ? '1' : '0'); } catch (e) {}
@@ -1736,17 +1751,32 @@
     }).filter(v => v !== null);
     const avg = done.length ? done.reduce((a, b) => a + b, 0) / done.length : null;
     const hint = `${years.length} 套 · 题目已识别，可计时、判分、加错题本${avg === null ? '' : ` · 已做 ${done.length} 套，平均 ${fmtScore(avg)} 分`}`;
-    const filterBar = sets.length > 1 ? `<div class="mock-filters" data-mock-filters>`
-      + `<button class="mf-pill on" type="button" data-mf-set="all">全部 (${years.length})</button>`
-      + sets.map(s => `<button class="mf-pill" type="button" data-mf-set="${esc(s)}">${esc(setNames[s])} (${setCounts[s]})</button>`).join('')
-      + `<span class="mf-sep"></span>`
-      + `<button class="mf-pill" type="button" data-mf-todo="0">只看未做</button>`
+    const activeSet = (state.mockSet && sets.includes(state.mockSet)) ? state.mockSet : 'all';
+    const onlyTodo = Boolean(state.mockTodo);
+    const filterBar = years.length ? `<div class="mock-filters" data-mock-filters>`
+      + (sets.length > 1
+        ? `<button class="mf-pill${activeSet === 'all' ? ' on' : ''}" type="button" data-mf-set="all">全部 (${years.length})</button>`
+          + sets.map(s => `<button class="mf-pill${activeSet === s ? ' on' : ''}" type="button" data-mf-set="${esc(s)}">${esc(setNames[s])} (${setCounts[s]})</button>`).join('')
+          + `<span class="mf-sep"></span>`
+        : '')
+      + `<button class="mf-pill${onlyTodo ? ' on' : ''}" type="button" data-mf-todo="${onlyTodo ? '1' : '0'}">只看未做</button>`
       + `</div>` : '';
+    const cardsFiltered = years.map(y => {
+      const m = MOCK_PAPERS[y];
+      const c = computePaperScore(y, m.subject);
+      const isDone = c.total.set > 0;
+      const hide = !((activeSet === 'all' || m.set === activeSet) && (!onlyTodo || !isDone));
+      return hide ? null : y;
+    }).filter(Boolean).length;
+    const cardsHtml = cards.replace(/class="mockpcard([^"]*)" data-set="([^"]*)" data-done="([^"]*)"/g, (full, cls, s, d) => {
+      const hide = !((activeSet === 'all' || s === activeSet) && (!onlyTodo || d !== '1'));
+      return `class="mockpcard${cls}${hide ? ' mf-hide' : ''}" data-set="${s}" data-done="${d}"`;
+    });
     return `<section class="section builtinmocks">
       <div class="sec-head"><h2>成套模拟卷</h2><span class="hint">${hint}</span></div>
       <p class="builtin-note">这些卷子的题目按真题样式排好：点进去就是整卷，选填点 ✓/✗、大题填分数，右上角显示实时得分；「答案 · 解析」里是原解析册的内容。</p>
       ${filterBar}
-      <div class="mockpgrid">${cards}</div>
+      <div class="mockpgrid">${cardsHtml}<div class="mock-empty" data-mock-empty${cardsFiltered ? ' hidden' : ''}>当前筛选条件下没有未做的模拟卷 🎉</div></div>
     </section>`;
   }
 
@@ -1862,12 +1892,23 @@
   };
 
   /* ── 单题复制：题目源码本来就是 LaTeX，直接还原成纯文本，公式一个字符都不丢 ── */
-  const absURL = p => new URL(String(p).trim().replace(/^\/+/, ''), location.origin + '/').href;
+  const absURL = p => {
+    const clean = String(p).trim().replace(/^\/+/, '');
+    try {
+      const base = (location.origin && location.origin !== 'null') ? (location.origin + '/') : location.href;
+      return new URL(clean, base).href;
+    } catch (e) {
+      return clean;
+    }
+  };
 
-  // <tbl>X|0|1;P|1/3|2/3</tbl> → Markdown 表格（首格可能是 "X\Y" 的斜线表头）
+  // <tbl>X|0|1;P|1/3|2/3</tbl> → Markdown 表格（保护 LaTeX 里的 \; 间距命令）
   const copyTable = body => {
-    const rows = String(body).replace(/\\\|/g, '｜').split(';')
-      .map(r => r.split('|').map(c => c.trim()))
+    const rows = String(body)
+      .replace(/\\;/g, '\u0001')
+      .replace(/\\\|/g, '｜')
+      .split(';')
+      .map(r => r.split('|').map(c => c.replace(/\u0001/g, '\\;').trim()))
       .filter(r => r.some(Boolean));
     if (!rows.length) return '';
     const w = Math.max(...rows.map(r => r.length));
@@ -3095,6 +3136,7 @@
     }
     if (!skipHistoryUpdate) {
       try {
+        const curQs = new URLSearchParams(location.search);
         const qs = new URLSearchParams({ view: state.view, year: String(state.year) });
         if (state.view === 'stats') qs.set('subj', String(state.statsSubject));
         if (state.view === 'supp') qs.set('subj', String(state.suppSubject || 1));
@@ -3102,6 +3144,7 @@
           qs.set('subj', String(state.mockSubject));
           if (state.paper) qs.set('paper', String(state.paper));
         }
+        if (curQs.has('auth_err')) qs.set('auth_err', curQs.get('auth_err'));
         if (pendingHistoryPush) {
           history.pushState({ view: state.view, paper: state.paper, subj: state.mockSubject }, '', `?${qs}`);
         } else {
@@ -3109,6 +3152,7 @@
         }
       } catch (e) { /* file:// 下部分浏览器不允许改写地址 */ }
     }
+    kbIdx = -1;
     pendingHistoryPush = false;
     skipHistoryUpdate = false;
     savePosition();
@@ -3345,11 +3389,18 @@
         }
         const activeSet = (bar.querySelector('[data-mf-set].on') || {}).dataset?.mfSet || 'all';
         const onlyTodo = (bar.querySelector('[data-mf-todo]') || {}).dataset?.mfTodo === '1';
+        state.mockSet = activeSet;
+        state.mockTodo = onlyTodo;
+        let visible = 0;
         sec.querySelectorAll('.mockpcard').forEach(c => {
           const okSet = activeSet === 'all' || c.dataset.set === activeSet;
           const okTodo = !onlyTodo || c.dataset.done !== '1';
-          c.classList.toggle('mf-hide', !(okSet && okTodo));
+          const show = okSet && okTodo;
+          c.classList.toggle('mf-hide', !show);
+          if (show) visible++;
         });
+        const emp = sec.querySelector('[data-mock-empty]');
+        if (emp) emp.hidden = visible > 0;
       }
       return;
     }
@@ -3384,6 +3435,9 @@
     if (qj) {
       const el = document.getElementById(qj.dataset.qjump);
       if (el) {
+        const cards = [...appEl.querySelectorAll('.qcard')].filter(c => c.offsetParent !== null);
+        const idx = cards.indexOf(el);
+        if (idx >= 0) kbIdx = idx;
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         appEl.querySelectorAll('.qcard.kb-focus').forEach(x => x.classList.remove('kb-focus'));
         el.classList.add('kb-focus');
@@ -3525,7 +3579,7 @@
     const sfTime = e.target.closest('[data-sf="time"]');
     if (sfTime) {
       const fb = sfTime.closest('[data-scorefloat]');
-      if (fb) openZoom(`sum:${fb.dataset.year}-${fb.dataset.subject}`, `${fb.dataset.year} 年 · 本卷总用时`);
+      if (fb) openZoom(`sum:${fb.dataset.year}-${fb.dataset.subject}`, `${paperLabel(Number(fb.dataset.year), Number(fb.dataset.subject))} · 本卷总用时`);
       return;
     }
 
@@ -3765,11 +3819,13 @@
       if (WRONG.has(k)) WRONG.delete(k); else WRONG.add(k);
       saveWrong();
       VIEW_CACHE.clear();   // 缓存里的按钮状态已过期
+      const qjb = appEl.querySelector(`[data-qjump="q-${k}"]`);
+      if (qjb) qjb.classList.toggle('is-wrong', WRONG.has(k));
       if (state.view === 'wrong') {
         const sy = window.scrollY;
         render();
         updateWrongBadge();
-        window.scrollTo(0, sy);
+        window.scrollTo({ top: sy, behavior: 'instant' });
       } else {
         syncWrongBtns();
       }
@@ -4071,7 +4127,7 @@
   const SYNC_BANNER_KEY = 'kaoyanMath.sync.banner';
   const SYNC_HUB_URL = 'https://kaoyan.feikntn111.com/math/';
   const SYNC_MATH_URL = 'https://math.feikntn111.com/';
-  const SYNC_KEYS = [SCORE_STORE_KEY, MOCK_KEY, WRONG_KEY];
+  const SYNC_KEYS = [SCORE_STORE_KEY, MOCK_KEY, WRONG_KEY, NOTE_KEY, TIMER_KEY, YEAR_DONE_KEY];
 
   const b64encode = str => {
     const bytes = new TextEncoder().encode(str);
@@ -4150,8 +4206,12 @@
         if (tgt.sel[qn] !== sv) { tgt.sel[qn] = sv; changed++; }
       }
       for (const [n, v] of Object.entries(rec.big || {})) {
+        const qn = Number(n);
+        if (!(qn >= 1) || qKind(year, qn) !== 'big') continue;
         const num = Number(v);
-        if (Number.isFinite(num) && tgt.big[n] !== num) { tgt.big[n] = num; changed++; }
+        if (!Number.isFinite(num)) continue;
+        const clamped = Math.min(qMax(year, qn), Math.max(0, num));
+        if (tgt.big[qn] !== clamped) { tgt.big[qn] = clamped; changed++; }
       }
       if (rec.touched !== false) tgt.touched = true;
     }
@@ -4186,9 +4246,21 @@
     return changed;
   }
 
+  function mergeSimpleObjStore(key, incoming) {
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return 0;
+    const cur = readStore(key, {}) || {};
+    let changed = 0;
+    for (const [k, v] of Object.entries(incoming)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (JSON.stringify(cur[k]) !== JSON.stringify(v)) { cur[k] = v; changed++; }
+    }
+    if (changed) localStorage.setItem(key, JSON.stringify(cur));
+    return changed;
+  }
+
   function applySyncEnvelope(pack) {
     const data = (pack && pack.data) || {};
-    const res = { score: 0, mocks: 0, wrong: 0 };
+    const res = { score: 0, mocks: 0, wrong: 0, extra: 0 };
     try {
       if (data[SCORE_STORE_KEY]) {
         res.score = mergeScoreStore(JSON.parse(data[SCORE_STORE_KEY]), !(pack && Number(pack.scoreVer) >= 4));
@@ -4196,6 +4268,9 @@
     } catch (e) { /* 跳过坏数据 */ }
     try { if (data[MOCK_KEY]) res.mocks = mergeMockStore(JSON.parse(data[MOCK_KEY])); } catch (e) { /* 同上 */ }
     try { if (data[WRONG_KEY]) res.wrong = mergeWrongStore(JSON.parse(data[WRONG_KEY])); } catch (e) { /* 同上 */ }
+    try { if (data[NOTE_KEY]) res.extra += mergeSimpleObjStore(NOTE_KEY, JSON.parse(data[NOTE_KEY])); } catch (e) {}
+    try { if (data[TIMER_KEY]) res.extra += mergeSimpleObjStore(TIMER_KEY, JSON.parse(data[TIMER_KEY])); } catch (e) {}
+    try { if (data[YEAR_DONE_KEY]) res.extra += mergeSimpleObjStore(YEAR_DONE_KEY, JSON.parse(data[YEAR_DONE_KEY])); } catch (e) {}
     return res;
   }
 
@@ -4224,17 +4299,17 @@
 
   function runSyncImport(pack, onEmpty) {
     const res = applySyncEnvelope(pack);
-    if (!res.score && !res.mocks && !res.wrong) {
+    if (!res.score && !res.mocks && !res.wrong && !res.extra) {
       if (onEmpty) onEmpty();
       return 0;
     }
     try {
       sessionStorage.setItem(SYNC_BANNER_KEY, JSON.stringify({
-        score: res.score, mocks: res.mocks, wrong: res.wrong, from: (pack && pack.from) || ''
+        score: res.score, mocks: res.mocks, wrong: res.wrong, extra: res.extra, from: (pack && pack.from) || ''
       }));
     } catch (e) { /* 忽略 */ }
     location.reload();
-    return res.score + res.mocks + res.wrong;
+    return res.score + res.mocks + res.wrong + res.extra;
   }
 
   // 地址栏里带了 #sync=... 就导入（导入后立刻把片段从地址栏抹掉，避免被复制分享出去）
@@ -4336,7 +4411,7 @@
   // 内置模拟卷：?view=mock&paper=3211&subj=2 —— 直接打开某一套
   // 题库是懒加载的，这里只认伪年份区间，具体科目等数据到位后由 renderNow 校正
   const pp = Number(params.get('paper'));
-  /* ── 单题笔记自动保存 + 键盘快捷键 (J/K 切题, E 考场防剧透) ── */
+  /* ── 单题笔记自动保存 + 键盘快捷键 (J/K 切题, A 开关解析, W 收/移错题, E 考场防剧透) ── */
   appEl.addEventListener('input', e => {
     const ta = e.target.closest('[data-note-ta]');
     if (!ta) return;
@@ -4345,6 +4420,7 @@
     if (val.trim()) NOTES[k] = val;
     else delete NOTES[k];
     saveNotes();
+    VIEW_CACHE.clear();
     const card = ta.closest('.qcard');
     const btn = card && card.querySelector(`[data-note-key="${k}"]`);
     if (btn) {
@@ -4358,24 +4434,39 @@
     if (qjb) qjb.classList.toggle('is-note', !!val.trim());
   });
 
-  let kbIdx = -1;
   document.addEventListener('keydown', e => {
-    const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    const tag = (t && t.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable) || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    // 若有弹窗打开则不触发切题快捷键
+    if (
+      (zoomEl && !zoomEl.hidden) ||
+      document.querySelector('#pdfsheet:not([hidden]), #ky-cmd-mask:not([hidden]), #ky-auth-mask:not([hidden])')
+    ) return;
     const k = e.key.toLowerCase();
     if (k === 'e' && appEl.querySelector('[data-exam-toggle]')) {
       setExamMode(!isExamMode());
       return;
     }
+    const cards = [...appEl.querySelectorAll('.qcard')].filter(c => c.offsetParent !== null);
+    if (!cards.length) return;
+    if (kbIdx >= cards.length) kbIdx = cards.length - 1;
     if (k === 'j' || k === 'k') {
-      const cards = [...appEl.querySelectorAll('.qcard')].filter(c => c.offsetParent !== null);
-      if (!cards.length) return;
       e.preventDefault();
-      kbIdx = k === 'j' ? Math.min(cards.length - 1, kbIdx + 1) : Math.max(0, kbIdx - 1);
+      kbIdx = k === 'j'
+        ? Math.min(cards.length - 1, kbIdx + 1)
+        : (kbIdx <= 0 ? 0 : Math.min(cards.length - 1, kbIdx - 1));
       cards.forEach(c => c.classList.remove('kb-focus'));
       const cur = cards[kbIdx];
+      if (!cur) return;
       cur.classList.add('kb-focus');
       cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (k === 'a' && kbIdx >= 0 && cards[kbIdx]) {
+      const btn = cards[kbIdx].querySelector('.qfoot .ansbtn:not(.qcopy):not(.qcopyfig):not(.qnote-btn)');
+      if (btn) { e.preventDefault(); btn.click(); }
+    } else if (k === 'w' && kbIdx >= 0 && cards[kbIdx]) {
+      const wb = cards[kbIdx].querySelector('[data-wrong]');
+      if (wb) { e.preventDefault(); wb.click(); }
     }
   });
 

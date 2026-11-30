@@ -10,15 +10,33 @@
 :root[data-style="glass"] { background-color: #edf3fb; }
 :root[data-style="glass-dark"] { background-color: #090e1a; }
 
-/* ── 1. 字号缩放（阅读舒适度） ──────────────────────────────────────────── */
+/* ── 1. 字号缩放（阅读舒适度：覆盖全站各科题干/文章/解析/词汇/知识库） ── */
 :root[data-fontsize="lg"] body { font-size: 16.5px; }
 :root[data-fontsize="xl"] body { font-size: 18px; }
-:root[data-fontsize="lg"] .qstem,
+:root[data-fontsize="lg"] .qtext,
+:root[data-fontsize="lg"] .q-stem,
+:root[data-fontsize="lg"] .q-ana,
 :root[data-fontsize="lg"] .ansbox .sol,
-:root[data-fontsize="lg"] .note-body { font-size: 16.5px; line-height: 1.82; }
-:root[data-fontsize="xl"] .qstem,
+:root[data-fontsize="lg"] .note-body,
+:root[data-fontsize="lg"] .prose,
+:root[data-fontsize="lg"] .mean,
+:root[data-fontsize="lg"] .exen { font-size: 16.5px; line-height: 1.82; }
+:root[data-fontsize="lg"] .opt,
+:root[data-fontsize="lg"] .exzh { font-size: 15.5px; line-height: 1.72; }
+:root[data-fontsize="lg"] .passage,
+:root[data-fontsize="lg"] .essay-body p { font-size: 18px; line-height: 1.9; }
+:root[data-fontsize="xl"] .qtext,
+:root[data-fontsize="xl"] .q-stem,
+:root[data-fontsize="xl"] .q-ana,
 :root[data-fontsize="xl"] .ansbox .sol,
-:root[data-fontsize="xl"] .note-body { font-size: 18px; line-height: 1.88; }
+:root[data-fontsize="xl"] .note-body,
+:root[data-fontsize="xl"] .prose,
+:root[data-fontsize="xl"] .mean,
+:root[data-fontsize="xl"] .exen { font-size: 18px; line-height: 1.88; }
+:root[data-fontsize="xl"] .opt,
+:root[data-fontsize="xl"] .exzh { font-size: 17px; line-height: 1.78; }
+:root[data-fontsize="xl"] .passage,
+:root[data-fontsize="xl"] .essay-body p { font-size: 19.5px; line-height: 1.95; }
 
 /* ── 2. 静谧深色（手动暗夜，不依赖系统设置） ──────────────────────────── */
 :root[data-style="dark"] {
@@ -36,6 +54,9 @@
   --accent-ink: #0a1218 !important;
   --gold: #d6a95e !important;
   --red: #e07a68 !important;
+  --red-soft: #311d1a !important;
+  --green: #67b98f !important;
+  --green-soft: #182c21 !important;
   --easy: #67b98f !important;
   --easy-soft: #16281f !important;
   --mid: #d7a45b !important;
@@ -43,6 +64,7 @@
   --hard: #e0735f !important;
   --hard-soft: #2d1916 !important;
   --done: #4ade80 !important;
+  --done-on-pill: #15803d !important;
   --shadow: 0 2px 6px rgba(0, 0, 0, .35), 0 12px 28px -16px rgba(0, 0, 0, .75) !important;
   color-scheme: dark;
 }
@@ -71,6 +93,11 @@
   --accent-ink: #ffffff !important;
   --gold: #9a7428 !important;
   --red: #a33d32 !important;
+  --red-soft: #f2deda !important;
+  --green: #22664b !important;
+  --green-soft: #d5e8de !important;
+  --done: #16a34a !important;
+  --done-on-pill: #6ee7a5 !important;
   --shadow: 0 2px 6px rgba(20, 48, 34, .06), 0 10px 26px -18px rgba(20, 48, 34, .28) !important;
   color-scheme: light;
 }
@@ -94,6 +121,11 @@
   --accent-ink: #ffffff !important;
   --gold: #404040 !important;
   --red: #111111 !important;
+  --red-soft: #ecece9 !important;
+  --green: #1f4d36 !important;
+  --green-soft: #e6efe9 !important;
+  --done: #166534 !important;
+  --done-on-pill: #86efac !important;
   --shadow: none !important;
   color-scheme: light;
 }
@@ -123,6 +155,11 @@
   --accent-ink: #ffffff !important;
   --gold: #b47c24 !important;
   --red: #c23b3b !important;
+  --red-soft: rgba(194, 59, 59, 0.12) !important;
+  --green: #15803d !important;
+  --green-soft: rgba(21, 128, 61, 0.12) !important;
+  --done: #16a34a !important;
+  --done-on-pill: #6ee7a5 !important;
   --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 10px 32px -12px rgba(24, 58, 108, 0.18), 0 2px 6px rgba(15, 23, 42, 0.05) !important;
   --glass-bg: rgba(255, 255, 255, 0.56);
   --glass-bg-strong: rgba(255, 255, 255, 0.74);
@@ -163,6 +200,9 @@
   --accent-ink: #071221 !important;
   --gold: #eab967 !important;
   --red: #ff8577 !important;
+  --red-soft: rgba(255, 133, 119, 0.16) !important;
+  --green: #5fd19d !important;
+  --green-soft: rgba(95, 209, 157, 0.15) !important;
   --easy: #5fd19d !important;
   --easy-soft: rgba(95, 209, 157, 0.14) !important;
   --mid: #eab967 !important;
@@ -170,6 +210,7 @@
   --hard: #ff8577 !important;
   --hard-soft: rgba(255, 133, 119, 0.15) !important;
   --done: #4ade80 !important;
+  --done-on-pill: #15803d !important;
   --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 14px 38px -14px rgba(0, 0, 0, 0.72) !important;
   --glass-bg: rgba(18, 27, 46, 0.54);
   --glass-bg-strong: rgba(16, 24, 42, 0.74);
@@ -291,6 +332,20 @@
 :root[data-style="glass"] .pcard,
 :root[data-style="glass"] .wcard,
 :root[data-style="glass"] .dash-strip,
+:root[data-style="glass"] .checkin-strip,
+:root[data-style="glass"] .gfb-card,
+:root[data-style="glass"] .guide-shell,
+:root[data-style="glass"] .board,
+:root[data-style="glass"] .af,
+:root[data-style="glass"] .vdetail,
+:root[data-style="glass"] .vtool,
+:root[data-style="glass"] .vplanbar,
+:root[data-style="glass"] .passage,
+:root[data-style="glass"] .nt-sheet,
+:root[data-style="glass"] .nt-opts,
+:root[data-style="glass"] .sl-card,
+:root[data-style="glass"] .sl-an-card,
+:root[data-style="glass"] .sl-kpi-item,
 :root[data-style="glass"] .ansbox,
 :root[data-style="glass"] .topicbox,
 :root[data-style="glass"] .note-wrap,
@@ -305,6 +360,20 @@
 :root[data-style="glass-dark"] .pcard,
 :root[data-style="glass-dark"] .wcard,
 :root[data-style="glass-dark"] .dash-strip,
+:root[data-style="glass-dark"] .checkin-strip,
+:root[data-style="glass-dark"] .gfb-card,
+:root[data-style="glass-dark"] .guide-shell,
+:root[data-style="glass-dark"] .board,
+:root[data-style="glass-dark"] .af,
+:root[data-style="glass-dark"] .vdetail,
+:root[data-style="glass-dark"] .vtool,
+:root[data-style="glass-dark"] .vplanbar,
+:root[data-style="glass-dark"] .passage,
+:root[data-style="glass-dark"] .nt-sheet,
+:root[data-style="glass-dark"] .nt-opts,
+:root[data-style="glass-dark"] .sl-card,
+:root[data-style="glass-dark"] .sl-an-card,
+:root[data-style="glass-dark"] .sl-kpi-item,
 :root[data-style="glass-dark"] .ansbox,
 :root[data-style="glass-dark"] .topicbox,
 :root[data-style="glass-dark"] .note-wrap,
@@ -316,6 +385,38 @@
   border: 1px solid var(--glass-border) !important;
   border-radius: 16px !important;
   box-shadow: var(--shadow) !important;
+}
+
+/* Liquid Glass 浮层/弹窗/移动抽屉：高不透明度毛玻璃，防止底层文字透字 */
+:root[data-style="glass"] .scorebar,
+:root[data-style="glass"] .scorefloat,
+:root[data-style="glass"] .stat-panel,
+:root[data-style="glass"] .pdfpanel,
+:root[data-style="glass"] .tzoom-card,
+:root[data-style="glass"] .confirm-box,
+:root[data-style="glass"] .vstudy,
+:root[data-style="glass"] .ky-auth-card {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.9) !important;
+}
+:root[data-style="glass-dark"] .scorebar,
+:root[data-style="glass-dark"] .scorefloat,
+:root[data-style="glass-dark"] .stat-panel,
+:root[data-style="glass-dark"] .pdfpanel,
+:root[data-style="glass-dark"] .tzoom-card,
+:root[data-style="glass-dark"] .confirm-box,
+:root[data-style="glass-dark"] .vstudy,
+:root[data-style="glass-dark"] .ky-auth-card {
+  background: rgba(14, 22, 38, 0.9) !important;
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border-color: rgba(186, 218, 255, 0.24) !important;
+}
+@media (max-width: 1040px) {
+  :root[data-style="glass"] .vdetail { background: rgba(246, 250, 255, 0.96) !important; }
+  :root[data-style="glass-dark"] .vdetail { background: rgba(12, 19, 34, 0.96) !important; }
 }
 
 :root[data-style="glass"] .card:hover,
@@ -523,7 +624,7 @@
   backdrop-filter: blur(24px) saturate(190%);
   -webkit-backdrop-filter: blur(24px) saturate(190%);
   font-family: var(--sans, -apple-system, sans-serif);
-  animation: kyFadeIn .16s ease-out;
+  animation: kyFpopIn .16s ease-out;
 }
 :root[data-style="glass"] .ky-fpop { background: rgba(255,255,255,0.84); }
 :root[data-style="glass-dark"] .ky-fpop { background: rgba(16,24,42,0.88); }
@@ -659,12 +760,12 @@
   color: var(--muted);
 }
 
-/* ── 13. 回到顶部悬浮按钮（左下角，避开数学浮动得分卡） ─────────────────── */
+/* ── 13. 回到顶部悬浮按钮（左下角，避开数学浮动得分卡与弹窗遮罩） ───────── */
 .ky-top {
   position: fixed;
   left: 18px;
   bottom: 22px;
-  z-index: 80;
+  z-index: 35;
   width: 38px;
   height: 38px;
   border-radius: 50%;
@@ -684,6 +785,28 @@
 }
 .ky-top.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
 .ky-top:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-2px); }
+@media (max-width: 640px) {
+  body.show-score .ky-top { bottom: 68px; }
+}
+
+/* 全局轻量提示条（非阻塞 Toast） */
+.ky-gtoast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9998;
+  max-width: calc(100vw - 32px);
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--ink, #1b211d);
+  color: var(--paper, #fffdf8);
+  font-family: var(--sans, -apple-system, sans-serif);
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .24);
+  animation: kyFpopIn .16s ease-out;
+}
 
 /* ── 14. 长公式横向滚动防溢出优化 ──────────────────────────────────────── */
 .katex-display {
@@ -697,6 +820,27 @@
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes kyFpopIn {
+  from { opacity: 0; transform: translate(-50%, -4px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
 @media print {
-  .ky-prog, .ky-tools, .ky-pop, .ky-fpop, .ky-cmd-mask, .ky-top, .cd-focus-wrap { display: none !important; }
+  :root[data-style="dark"],
+  :root[data-style="glass-dark"] {
+    --paper: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-2: #f4f4f2 !important;
+    --ink: #111111 !important;
+    --muted: #555555 !important;
+    --line: #cccccc !important;
+    --line-soft: #e2e2e2 !important;
+    --accent: #1d4e78 !important;
+    --accent-soft: #eef3f8 !important;
+    color-scheme: light !important;
+  }
+  :root[data-style="glass"] body,
+  :root[data-style="glass-dark"] body {
+    background: #ffffff !important;
+  }
+  .ky-prog, .ky-tools, .ky-pop, .ky-fpop, .ky-cmd-mask, .ky-top, .ky-gtoast, .cd-focus-wrap { display: none !important; }
 }

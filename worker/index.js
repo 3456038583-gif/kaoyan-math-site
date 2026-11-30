@@ -23,7 +23,7 @@ export default {
     }
 
     try {
-      return await handleApi(request, env, url);
+      return await handleApi(request, env, url, ctx);
     } catch (err) {
       console.error('API Error:', err);
       return json({ error: '服务器内部错误，请稍后重试' }, 500);
@@ -33,12 +33,22 @@ export default {
 
 /* ─────────────────────────── 路由分发 ─────────────────────────── */
 
-async function handleApi(request, env, url) {
+async function handleApi(request, env, url, ctx) {
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
   if (method === 'OPTIONS') {
     return new Response(null, { status: 204 });
+  }
+
+  // 防跨站 CSRF：校验变更类 POST 请求的 Origin / Sec-Fetch-Site
+  if (method === 'POST' && !isAllowedMutationOrigin(request, url)) {
+    return json({ error: '非法跨站请求' }, 403);
+  }
+
+  // 偶尔异步清理已过期的会话与验证码，防止 D1 表无限膨胀
+  if (ctx && typeof ctx.waitUntil === 'function' && Math.random() < 0.02) {
+    ctx.waitUntil(cleanupExpiredRows(env));
   }
 
   // 健康检查与可用登录方式
@@ -146,7 +156,7 @@ async function handleEmailRegister(request, env) {
   const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
   if (existing) return json({ error: '该邮箱已注册，请直接登录' }, 409);
 
-  const verifyErr = await consumeVerificationCode(env, 'email', email, code);
+  const verifyErr = await consumeVerificationCode(env, 'email', email, code, 'register');
   if (verifyErr) return json({ error: verifyErr }, 400);
 
   const now = Date.now();
@@ -154,14 +164,21 @@ async function handleEmailRegister(request, env) {
   const pwHash = await hashPassword(password);
   const displayName = name || email.split('@')[0];
 
-  await env.DB.batch([
-    env.DB.prepare(
-      'INSERT INTO users (id, email, name, password_hash, email_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
-    ).bind(userId, email, displayName, pwHash, now, now, now),
-    env.DB.prepare(
-      'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(crypto.randomUUID(), userId, 'email', email, email, displayName, now)
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO users (id, email, name, password_hash, email_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
+      ).bind(userId, email, displayName, pwHash, now, now, now),
+      env.DB.prepare(
+        'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).bind(crypto.randomUUID(), userId, 'email', email, email, displayName, now)
+    ]);
+  } catch (err) {
+    if (String(err?.message || '').includes('UNIQUE')) {
+      return json({ error: '该邮箱已注册，请直接登录' }, 409);
+    }
+    throw err;
+  }
 
   return createSessionResponse(request, env, userId, 201);
 }
@@ -179,7 +196,7 @@ async function handleEmailLogin(request, env) {
   }
 
   const ok = await verifyPassword(password, row.password_hash);
-  if (!ok) return json({ error: '邮箱或密码不正确' }, 401);
+  if (!ok) return json({ error: '邮箱或密码不正确（若曾使用第三方或验证码注册，请用对应方式登录）' }, 401);
 
   await env.DB.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?')
     .bind(Date.now(), Date.now(), row.id).run();
@@ -210,34 +227,44 @@ async function handleSendEmailCode(request, env) {
 
   const code = randomDigits(6);
   const now = Date.now();
+  const codeId = crypto.randomUUID();
   const codeHash = await sha256Hex(`email:${email}:${code}`);
+  const actionLabel = purpose === 'register' ? '注册验证码' : '登录验证码';
 
   await env.DB.prepare(
     'INSERT INTO verification_codes (id, channel, target, purpose, code_hash, expires_at, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(crypto.randomUUID(), 'email', email, purpose, codeHash, now + CODE_TTL_MS, ip, now).run();
+  ).bind(codeId, 'email', email, purpose, codeHash, now + CODE_TTL_MS, ip, now).run();
 
   const from = env.RESEND_FROM || '考研资料总库 <noreply@feikntn111.com>';
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      from,
-      to: [email],
-      subject: `【考研资料总库】登录验证码：${code}`,
-      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1b211d;line-height:1.6">
-        <h2 style="margin:0 0 12px;font-size:18px">考研资料总库 · 邮箱验证</h2>
-        <p>你的登录验证码为：</p>
-        <div style="font-size:32px;font-weight:700;letter-spacing:6px;padding:14px 20px;background:#f5f4ee;border-radius:8px;display:inline-block;margin:8px 0;color:#2f5d8a">${code}</div>
-        <p style="color:#6d746c;font-size:13px">验证码 10 分钟内有效，请勿泄露给他人。如非本人操作请忽略本邮件。</p>
-      </div>`
-    })
-  });
+  let res;
+  try {
+    res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from,
+        to: [email],
+        subject: `【考研资料总库】${actionLabel}：${code}`,
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1b211d;line-height:1.6">
+          <h2 style="margin:0 0 12px;font-size:18px">考研资料总库 · 邮箱验证</h2>
+          <p>你的${actionLabel}为：</p>
+          <div style="font-size:32px;font-weight:700;letter-spacing:6px;padding:14px 20px;background:#f5f4ee;border-radius:8px;display:inline-block;margin:8px 0;color:#2f5d8a">${code}</div>
+          <p style="color:#6d746c;font-size:13px">验证码 10 分钟内有效，请勿泄露给他人。如非本人操作请忽略本邮件。</p>
+        </div>`
+      })
+    });
+  } catch (err) {
+    await env.DB.prepare('DELETE FROM verification_codes WHERE id = ?').bind(codeId).run().catch(() => {});
+    console.error('Resend fetch error:', err);
+    return json({ error: '邮件发送失败，请稍后重试' }, 502);
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
+    await env.DB.prepare('DELETE FROM verification_codes WHERE id = ?').bind(codeId).run().catch(() => {});
     console.error('Resend error:', res.status, errText);
     return json({ error: '邮件发送失败，请稍后重试' }, 502);
   }
@@ -253,7 +280,7 @@ async function handleVerifyEmailCode(request, env) {
     return json({ error: '请输入有效的邮箱和 6 位验证码' }, 400);
   }
 
-  const verifyErr = await consumeVerificationCode(env, 'email', email, code);
+  const verifyErr = await consumeVerificationCode(env, 'email', email, code, 'login');
   if (verifyErr) return json({ error: verifyErr }, 400);
 
   const now = Date.now();
@@ -261,6 +288,9 @@ async function handleVerifyEmailCode(request, env) {
   let row = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
 
   if (row) {
+    if (currentUser && row.id !== currentUser.id) {
+      return json({ error: '该邮箱已绑定到其他账号，请退出当前账号后再登录' }, 409);
+    }
     await env.DB.prepare('UPDATE users SET email_verified = 1, last_login_at = ?, updated_at = ? WHERE id = ?')
       .bind(now, now, row.id).run();
     return createSessionResponse(request, env, row.id, 200);
@@ -310,21 +340,33 @@ async function handleSendPhoneCode(request, env) {
 
   const code = randomDigits(6);
   const now = Date.now();
+  const codeId = crypto.randomUUID();
   const codeHash = await sha256Hex(`sms:${phone}:${code}`);
 
   await env.DB.prepare(
     'INSERT INTO verification_codes (id, channel, target, purpose, code_hash, expires_at, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(crypto.randomUUID(), 'sms', phone, 'login', codeHash, now + CODE_TTL_MS, ip, now).run();
+  ).bind(codeId, 'sms', phone, 'login', codeHash, now + CODE_TTL_MS, ip, now).run();
+
+  const rollbackCode = () => env.DB.prepare('DELETE FROM verification_codes WHERE id = ?').bind(codeId).run().catch(() => {});
 
   if (hasWebhook) {
     const headers = { 'Content-Type': 'application/json' };
     if (env.SMS_WEBHOOK_SECRET) headers['Authorization'] = `Bearer ${env.SMS_WEBHOOK_SECRET}`;
-    const res = await fetch(env.SMS_WEBHOOK_URL, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ phone, code, ttlMinutes: 10 })
-    });
-    if (!res.ok) return json({ error: '短信发送失败，请稍后重试' }, 502);
+    let res;
+    try {
+      res = await fetch(env.SMS_WEBHOOK_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ phone, code, ttlMinutes: 10 })
+      });
+    } catch (_) {
+      await rollbackCode();
+      return json({ error: '短信发送失败，请稍后重试' }, 502);
+    }
+    if (!res.ok) {
+      await rollbackCode();
+      return json({ error: '短信发送失败，请稍后重试' }, 502);
+    }
   } else {
     const auth = btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`);
     const form = new URLSearchParams({
@@ -332,18 +374,27 @@ async function handleSendPhoneCode(request, env) {
       From: env.TWILIO_FROM,
       Body: `【考研资料总库】你的登录验证码是 ${code}，10分钟内有效。`
     });
-    const res = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${auth}`,
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        body: form.toString()
-      }
-    );
-    if (!res.ok) return json({ error: '短信发送失败，请稍后重试' }, 502);
+    let res;
+    try {
+      res = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: form.toString()
+        }
+      );
+    } catch (_) {
+      await rollbackCode();
+      return json({ error: '短信发送失败，请稍后重试' }, 502);
+    }
+    if (!res.ok) {
+      await rollbackCode();
+      return json({ error: '短信发送失败，请稍后重试' }, 502);
+    }
   }
 
   return json({ ok: true, cooldown: 60 });
@@ -357,7 +408,7 @@ async function handleVerifyPhoneCode(request, env) {
     return json({ error: '请输入有效的手机号和 6 位验证码' }, 400);
   }
 
-  const verifyErr = await consumeVerificationCode(env, 'sms', phone, code);
+  const verifyErr = await consumeVerificationCode(env, 'sms', phone, code, 'login');
   if (verifyErr) return json({ error: verifyErr }, 400);
 
   const now = Date.now();
@@ -365,6 +416,9 @@ async function handleVerifyPhoneCode(request, env) {
   const row = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
 
   if (row) {
+    if (currentUser && row.id !== currentUser.id) {
+      return json({ error: '该手机号已绑定到其他账号，请退出当前账号后再登录' }, 409);
+    }
     await env.DB.prepare('UPDATE users SET phone_verified = 1, last_login_at = ?, updated_at = ? WHERE id = ?')
       .bind(now, now, row.id).run();
     return createSessionResponse(request, env, row.id, 200);
@@ -427,12 +481,12 @@ async function handleOAuthStart(request, env, provider) {
   const returnTo = sanitizeReturnUrl(url.searchParams.get('next') || '/', reqOrigin);
   const cbOrigin = getOAuthCallbackOrigin(request);
   const state = randomToken(18);
-  const statePayload = btoa(JSON.stringify({ s: state, n: returnTo, p: provider }));
+  const statePayload = encodeBase64Url(JSON.stringify({ s: state, n: returnTo, p: provider }));
 
   let authUrl;
   if (provider === 'google') {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-      return redirectWithError(returnTo, 'Google 登录尚未配置');
+      return redirectWithError(request, returnTo, 'Google 登录尚未配置');
     }
     const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     u.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
@@ -444,7 +498,7 @@ async function handleOAuthStart(request, env, provider) {
     authUrl = u.toString();
   } else {
     if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
-      return redirectWithError(returnTo, 'GitHub 登录尚未配置');
+      return redirectWithError(request, returnTo, 'GitHub 登录尚未配置');
     }
     const u = new URL('https://github.com/login/oauth/authorize');
     u.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
@@ -469,14 +523,18 @@ async function handleOAuthCallback(request, env, provider) {
   const cbOrigin = getOAuthCallbackOrigin(request);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
+  const oauthErr = url.searchParams.get('error');
   const rawState = getCookie(request, OAUTH_STATE_COOKIE);
 
   let saved = null;
-  try { saved = rawState ? JSON.parse(atob(rawState)) : null; } catch (_) {}
+  try { saved = rawState ? JSON.parse(decodeBase64Url(rawState)) : null; } catch (_) {}
   const next = sanitizeReturnUrl(saved?.n || '/', reqOrigin);
 
+  if (oauthErr === 'access_denied') {
+    return redirectWithError(request, next, '已取消第三方登录授权');
+  }
   if (!code || !state || !saved || saved.s !== state || saved.p !== provider) {
-    return redirectWithError(next, '第三方登录校验失败，请重试');
+    return redirectWithError(request, next, '第三方登录校验失败，请重试');
   }
 
   let profile;
@@ -493,12 +551,12 @@ async function handleOAuthCallback(request, env, provider) {
         grant_type: 'authorization_code'
       }).toString()
     });
-    if (!tokenRes.ok) return redirectWithError(next, 'Google 授权换取令牌失败');
+    if (!tokenRes.ok) return redirectWithError(request, next, 'Google 授权换取令牌失败');
     const tok = await tokenRes.json();
     const infoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { Authorization: `Bearer ${tok.access_token}` }
     });
-    if (!infoRes.ok) return redirectWithError(next, '获取 Google 账号信息失败');
+    if (!infoRes.ok) return redirectWithError(request, next, '获取 Google 账号信息失败');
     const info = await infoRes.json();
     profile = {
       providerUserId: String(info.sub || ''),
@@ -521,9 +579,9 @@ async function handleOAuthCallback(request, env, provider) {
         redirect_uri: `${cbOrigin}/api/auth/oauth/github/callback`
       })
     });
-    if (!tokenRes.ok) return redirectWithError(next, 'GitHub 授权换取令牌失败');
+    if (!tokenRes.ok) return redirectWithError(request, next, 'GitHub 授权换取令牌失败');
     const tok = await tokenRes.json();
-    if (!tok.access_token) return redirectWithError(next, 'GitHub 授权失败');
+    if (!tok.access_token) return redirectWithError(request, next, 'GitHub 授权失败');
 
     const ghHeaders = {
       Authorization: `Bearer ${tok.access_token}`,
@@ -531,17 +589,16 @@ async function handleOAuthCallback(request, env, provider) {
       'User-Agent': 'kaoyan-hub-auth'
     };
     const userRes = await fetch('https://api.github.com/user', { headers: ghHeaders });
-    if (!userRes.ok) return redirectWithError(next, '获取 GitHub 账号信息失败');
+    if (!userRes.ok) return redirectWithError(request, next, '获取 GitHub 账号信息失败');
     const uinfo = await userRes.json();
 
-    let email = normalizeEmail(uinfo.email);
-    if (!email) {
-      const emRes = await fetch('https://api.github.com/user/emails', { headers: ghHeaders });
-      if (emRes.ok) {
-        const emails = await emRes.json();
-        const primary = Array.isArray(emails) && (emails.find(e => e.primary && e.verified) || emails.find(e => e.verified));
-        if (primary?.email) email = normalizeEmail(primary.email);
-      }
+    // 始终通过 /user/emails 校验 verified === true，绝不信任未校验的公开 email
+    let email = '';
+    const emRes = await fetch('https://api.github.com/user/emails', { headers: ghHeaders });
+    if (emRes.ok) {
+      const emails = await emRes.json();
+      const primary = Array.isArray(emails) && (emails.find(e => e.primary && e.verified) || emails.find(e => e.verified));
+      if (primary?.email) email = normalizeEmail(primary.email);
     }
     profile = {
       providerUserId: String(uinfo.id || ''),
@@ -551,10 +608,13 @@ async function handleOAuthCallback(request, env, provider) {
     };
   }
 
-  if (!profile.providerUserId) return redirectWithError(next, '未能读取第三方账号 ID');
+  if (!profile.providerUserId) return redirectWithError(request, next, '未能读取第三方账号 ID');
 
-  const userId = await resolveOrCreateOAuthUser(request, env, provider, profile);
-  const sid = await issueSession(request, env, userId);
+  const resolved = await resolveOrCreateOAuthUser(request, env, provider, profile);
+  if (resolved.error) {
+    return redirectWithError(request, next, resolved.error);
+  }
+  const sid = await issueSession(request, env, resolved.userId);
 
   const headers = new Headers({ Location: next });
   headers.append('Set-Cookie', buildCookie(request, SESSION_COOKIE, sid, SESSION_TTL_MS / 1000, true));
@@ -564,23 +624,26 @@ async function handleOAuthCallback(request, env, provider) {
 
 async function resolveOrCreateOAuthUser(request, env, provider, profile) {
   const now = Date.now();
+  const currentUser = await getSessionUser(request, env);
   const ident = await env.DB.prepare(
     'SELECT user_id FROM auth_identities WHERE provider = ? AND provider_user_id = ?'
   ).bind(provider, profile.providerUserId).first();
 
   if (ident) {
+    if (currentUser && ident.user_id !== currentUser.id) {
+      return { error: `该 ${provider === 'google' ? 'Google' : 'GitHub'} 账号已绑定到其他用户，请先退出当前账号再登录` };
+    }
     await env.DB.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?')
       .bind(now, now, ident.user_id).run();
-    return ident.user_id;
+    return { userId: ident.user_id };
   }
 
   // 若当前已登录，直接绑定到当前账号
-  const currentUser = await getSessionUser(request, env);
   if (currentUser) {
     await env.DB.prepare(
       'INSERT OR IGNORE INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ).bind(crypto.randomUUID(), currentUser.id, provider, profile.providerUserId, profile.email || null, profile.name, now).run();
-    return currentUser.id;
+    return { userId: currentUser.id };
   }
 
   // 若第三方返回了已验证邮箱，且已有同邮箱账号，则自动合并关联
@@ -594,7 +657,7 @@ async function resolveOrCreateOAuthUser(request, env, provider, profile) {
         env.DB.prepare('UPDATE users SET email_verified = 1, last_login_at = ?, updated_at = ? WHERE id = ?')
           .bind(now, now, byEmail.id)
       ]);
-      return byEmail.id;
+      return { userId: byEmail.id };
     }
   }
 
@@ -608,7 +671,7 @@ async function resolveOrCreateOAuthUser(request, env, provider, profile) {
       'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ).bind(crypto.randomUUID(), userId, provider, profile.providerUserId, profile.email || null, profile.name, now)
   ]);
-  return userId;
+  return { userId };
 }
 
 /* ─────────────────────────── 云端学习数据同步 ─────────────────────────── */
@@ -657,46 +720,38 @@ async function handleSyncPush(request, env) {
     if (!isAllowedStorageKey(key)) continue;
 
     const deleted = it?.deleted ? 1 : 0;
-    const val = deleted ? null : (typeof it?.value === 'string' ? it.value : JSON.stringify(it?.value ?? ''));
+    if (!deleted && (it?.value === null || it?.value === undefined)) continue;
+    const val = deleted ? null : (typeof it.value === 'string' ? it.value : JSON.stringify(it.value));
     if (val !== null && val.length > MAX_VAL_LEN) {
       return json({ error: `数据项 ${key} 体积超过限制` }, 413);
     }
-    const ts = Number(it?.updatedAt) > 1e12 ? Math.min(Number(it.updatedAt), now + 60000) : now;
 
-    if (force) {
-      stmts.push(
-        env.DB.prepare(
-          `INSERT INTO user_kv (user_id, storage_key, value, deleted, updated_at, version)
-           VALUES (?, ?, ?, ?, ?, 1)
-           ON CONFLICT(user_id, storage_key) DO UPDATE SET
-             value = excluded.value,
-             deleted = excluded.deleted,
-             updated_at = excluded.updated_at,
-             version = user_kv.version + 1`
-        ).bind(user.id, key, val, deleted, now)
-      );
-    } else {
-      stmts.push(
-        env.DB.prepare(
-          `INSERT INTO user_kv (user_id, storage_key, value, deleted, updated_at, version)
-           VALUES (?, ?, ?, ?, ?, 1)
-           ON CONFLICT(user_id, storage_key) DO UPDATE SET
-             value = excluded.value,
-             deleted = excluded.deleted,
-             updated_at = excluded.updated_at,
-             version = user_kv.version + 1
-           WHERE excluded.updated_at >= user_kv.updated_at`
-        ).bind(user.id, key, val, deleted, ts)
-      );
-    }
+    // 统一使用服务端时间戳 now 作为 updated_at 增量游标，避免客户端时钟偏差或防抖延迟导致其他设备永久漏拉
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO user_kv (user_id, storage_key, value, deleted, updated_at, version)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT(user_id, storage_key) DO UPDATE SET
+           value = excluded.value,
+           deleted = excluded.deleted,
+           updated_at = excluded.updated_at,
+           version = user_kv.version + 1`
+      ).bind(user.id, key, val, deleted, now)
+    );
   }
 
-  if (stmts.length) await env.DB.batch(stmts);
-  return json({ ok: true, serverTime: now, saved: stmts.length });
+  let saved = 0;
+  if (stmts.length) {
+    const results = await env.DB.batch(stmts);
+    for (const r of results) saved += Number(r?.meta?.changes || 0);
+  }
+  return json({ ok: true, serverTime: now, saved });
 }
 
 function isAllowedStorageKey(key) {
   if (!key || key.length > MAX_KEY_LEN) return false;
+  if (/[\x00-\x1f\x7f]/.test(key)) return false;
+  if (key.startsWith('kaoyanSync.')) return false;
   return /^kaoyan/i.test(key);
 }
 
@@ -777,11 +832,11 @@ async function checkCodeRateLimit(env, channel, target, ip) {
   return null;
 }
 
-async function consumeVerificationCode(env, channel, target, code) {
+async function consumeVerificationCode(env, channel, target, code, purpose) {
   const now = Date.now();
   const row = await env.DB.prepare(
-    'SELECT id, code_hash, expires_at, attempts, used_at FROM verification_codes WHERE channel = ? AND target = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1'
-  ).bind(channel, target).first();
+    'SELECT id, code_hash, expires_at, attempts, used_at FROM verification_codes WHERE channel = ? AND target = ? AND purpose = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1'
+  ).bind(channel, target, purpose || 'login').first();
   if (!row) return '请先获取验证码';
   if (row.expires_at < now) return '验证码已过期，请重新获取';
   if (row.attempts >= 5) return '验证码输错次数过多，请重新获取';
@@ -791,8 +846,21 @@ async function consumeVerificationCode(env, channel, target, code) {
     await env.DB.prepare('UPDATE verification_codes SET attempts = attempts + 1 WHERE id = ?').bind(row.id).run();
     return '验证码不正确';
   }
-  await env.DB.prepare('UPDATE verification_codes SET used_at = ? WHERE id = ?').bind(now, row.id).run();
+  const upd = await env.DB.prepare(
+    'UPDATE verification_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND attempts < 5'
+  ).bind(now, row.id).run();
+  if (!upd?.meta?.changes) return '验证码已失效，请重新获取';
   return null;
+}
+
+async function cleanupExpiredRows(env) {
+  const now = Date.now();
+  try {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+      env.DB.prepare('DELETE FROM verification_codes WHERE expires_at < ?').bind(now - 24 * 3600 * 1000)
+    ]);
+  } catch (_) {}
 }
 
 /* ─────────────────────────── 加密与通用工具 ─────────────────────────── */
@@ -869,10 +937,34 @@ function maskPhone(p) {
   return p.length > 7 ? `${p.slice(0, p.length - 8)}****${p.slice(-4)}` : p;
 }
 
-function sanitizeNext(next) {
-  const s = String(next || '/');
-  if (s.startsWith('/') && !s.startsWith('//')) return s;
-  return '/';
+function isAllowedMutationOrigin(request, url) {
+  const sfs = (request.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+  if (sfs === 'cross-site') return false;
+  const origin = request.headers.get('Origin');
+  if (!origin) return true;
+  if (origin === `${url.protocol}//${url.host}`) return true;
+  try {
+    const h = new URL(origin).hostname.toLowerCase();
+    return h === 'feikntn111.com' || h.endsWith('.feikntn111.com') || h === 'feikntn111.us.ci' || h.endsWith('.feikntn111.us.ci');
+  } catch (_) {
+    return false;
+  }
+}
+
+function encodeBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeBase64Url(b64) {
+  const norm = String(b64 || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = norm.length % 4 ? '='.repeat(4 - (norm.length % 4)) : '';
+  const bin = atob(norm + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
 }
 
 function getClientIp(request) {
@@ -885,7 +977,10 @@ function getCookie(request, name) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
     const k = part.slice(0, idx).trim();
-    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (k === name) {
+      const v = part.slice(idx + 1).trim();
+      try { return decodeURIComponent(v); } catch (_) { return v; }
+    }
   }
   return '';
 }
@@ -919,9 +1014,19 @@ function buildClearCookie(request, name, shareSubdomain = true) {
   return parts.join('; ');
 }
 
-function redirectWithError(next, msg) {
-  const sep = next.includes('?') ? '&' : '?';
-  return new Response(null, { status: 302, headers: { Location: `${next}${sep}auth_err=${encodeURIComponent(msg)}` } });
+function redirectWithError(request, next, msg) {
+  let target = next;
+  try {
+    const u = new URL(next);
+    u.searchParams.set('auth_err', msg);
+    target = u.toString();
+  } catch (_) {
+    const sep = next.includes('?') ? '&' : '?';
+    target = `${next}${sep}auth_err=${encodeURIComponent(msg)}`;
+  }
+  const headers = new Headers({ Location: target });
+  if (request) headers.append('Set-Cookie', buildClearCookie(request, OAUTH_STATE_COOKIE, true));
+  return new Response(null, { status: 302, headers });
 }
 
 async function readJson(request) {

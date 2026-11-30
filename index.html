@@ -15,7 +15,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
-<link rel="stylesheet" href="theme.css?v=20261127b">
+<link rel="stylesheet" href="theme.css?v=20261130a">
 <style>
 /* 版式：试卷/答案页。五个板块切换时整页强调色随之改变。 */
 :root {
@@ -637,9 +637,15 @@ main { padding-top: 24px; }
   padding: 1px 5px;
   opacity: .8;
 }
+@media (max-width: 640px) {
+  .scorecell { padding: 10px 10px; }
+  .scorecell .lab { font-size: 10.5px; }
+  .scorecell .val { font-size: 20px; }
+  .scorecell.now::after { top: auto; bottom: 8px; right: 8px; font-size: 9px; padding: 0 4px; }
+}
 
 /* 我的成绩：选填按题标记对错，大题逐题填分 */
-.scorecard { padding: 18px 20px 15px; }
+.scorecard { padding: 18px 20px 15px; scroll-margin-top: 132px; }
 /* 整块收起：只留标题和当前得分，点右上角箭头展开 */
 .sc-tools { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
 .panel-toggle {
@@ -1444,6 +1450,8 @@ body.tzoom-open { overflow: hidden; }
   :root:not([data-theme="light"]) .qvlink { --vl-bg: #2c1a21; --vl-bd: #4d2b37; --vl-fg: #e08aa0; }
   :root:not([data-theme="light"]) .bilibtn:hover { border-color: #e08aa0; color: #e08aa0; }
 }
+:root[data-theme="dark"] .qvlink { --vl-bg: #2c1a21; --vl-bd: #4d2b37; --vl-fg: #e08aa0; }
+:root[data-theme="dark"] .bilibtn:hover { border-color: #e08aa0; color: #e08aa0; }
 /* 同题标签：同年其他试卷里也出现了这道题 */
 .same-tag {
   font-size: 10px;
@@ -1594,6 +1602,7 @@ body.tzoom-open { overflow: hidden; }
 .sf-miss a:hover { color: var(--accent); border-color: var(--accent); }
 .sf-more { font-style: normal; opacity: .75; }
 @media (max-width: 640px) {
+  body { padding-bottom: 110px; }
   /* 手机上收一档，但要保证数字看得清 */
   .scorefloat { right: 8px; bottom: 8px; min-width: 136px; max-width: 192px; gap: 3px; padding: 8px 11px 7px; border-radius: 10px; }
   .sf-top { gap: 4px; }
@@ -2129,7 +2138,7 @@ footer .mono { font-family: var(--mono); }
   .mock-footbar .mf-steps .btn { flex: 1; }
 }
 @media print {
-  .navwrap, .pdfbtns, .filters, .ansbtn, .minilink, .headlinks, .qscore, .scorefloat, .qtimer, .qvlink, .vlink, .mockbar, .mock-footbar, footer { display: none !important; }
+  .navwrap, .pdfbtns, .filters, .ansbtn, .minilink, .headlinks, .qscore, .qjudge, .qjumpbar, .paper-tools, .qnote-box, .qnote-btn, .qcopy, .qcopyfig, .scorefloat, .qtimer, .qvlink, .vlink, .mockbar, .mock-footbar, footer { display: none !important; }
   body { padding: 0; background: #fff; }
   .qcard, .card { box-shadow: none; break-inside: avoid; }
   .ansbox { display: block !important; }
@@ -2209,6 +2218,16 @@ footer .mono { font-family: var(--mono); }
 }
 .mf-sep { width: 1px; height: 16px; background: var(--line); margin: 0 2px; }
 .mockpcard.mf-hide { display: none !important; }
+.mock-empty {
+  grid-column: 1 / -1;
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
 
 /* ── 试卷快捷工具栏 & 题号快速跳转 ── */
 .paper-tools {
@@ -2304,7 +2323,7 @@ html[data-loading="true"] #app::after {
     <div>
       <p class="kicker">KAOYAN MATH · 2010—2026</p>
       <h1>考研数学真题速查</h1>
-      <p class="sub">数一 · 数二 · 数三 ｜ 逐题 LaTeX 还原 · 难度星级 · 考点标注 ｜ <b>已上线 2010—2011</b></p>
+      <p class="sub">数一 · 数二 · 数三 ｜ 逐题 LaTeX 还原 · 难度星级 · 考点标注 ｜ <b>已上线 2010—2026</b></p>
     </div>
     <div class="headlinks">
       <a class="ghlink" href="https://github.com/3456038583-gif/kaoyan-math-site" target="_blank" rel="noopener noreferrer" title="在 GitHub 上查看项目源码" aria-label="在 GitHub 上查看项目源码">
@@ -2326,9 +2345,9 @@ html[data-loading="true"] #app::after {
     <div class="navinner">
       <nav class="modules" id="modules" aria-label="板块">
         <div class="modgroup modgroup--papers" role="group" aria-label="分科真题">
-          <button class="mod" type="button" data-view="m1" aria-pressed="true">数学一真题<span class="cnt">2年</span></button>
-          <button class="mod" type="button" data-view="m2" aria-pressed="false">数学二真题<span class="cnt">2年</span></button>
-          <button class="mod" type="button" data-view="m3" aria-pressed="false">数学三真题<span class="cnt">2年</span></button>
+          <button class="mod" type="button" data-view="m1" aria-pressed="true">数学一真题<span class="cnt">17年</span></button>
+          <button class="mod" type="button" data-view="m2" aria-pressed="false">数学二真题<span class="cnt">17年</span></button>
+          <button class="mod" type="button" data-view="m3" aria-pressed="false">数学三真题<span class="cnt">17年</span></button>
         </div>
         <div class="modgroup modgroup--tools" role="group" aria-label="工具">
           <button class="mod" type="button" data-view="key" aria-pressed="false">重点题</button>
@@ -2393,6 +2412,6 @@ html[data-loading="true"] #app::after {
 <script src="supp.js"></script>
 <!-- 各年份重点题/补充真题的题目清单：年份条要显示全部 17 年的完成情况，不必为此载入 17 年题库 -->
 <script src="keymap.js"></script>
-<script src="app.js?v=20261128a"></script>
+<script src="app.js?v=20261130a"></script>
 </body>
 </html>

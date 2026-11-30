@@ -36,7 +36,14 @@
     if (!k || typeof k !== 'string') return false;
     if (k.indexOf('kaoyanSync.') === 0) return false;
     if (/\.sync\.banner$/.test(k)) return false;
-    if (k === 'kaoyanMath.position.v1') return false;
+    if (
+      k === 'kaoyanMath.position.v1' ||
+      k === 'kaoyanMath.scoreVer' ||
+      k === 'kaoyanExam.position.v1' ||
+      k === 'kaoyanPolitics.position.v1' ||
+      k === 'kaoyan-vocab.pos.v1' ||
+      k === 'kaoyan.polPet.pos.v1'
+    ) return false;
     return /^kaoyan/i.test(k);
   }
 
@@ -115,6 +122,66 @@
     return items;
   }
 
+  /* ── 智能合并（首次登录/多设备合并不丢本机记录） ── */
+  function isPlainObj(v) { return Boolean(v) && typeof v === 'object' && !Array.isArray(v); }
+  function deepMergeSafe(base, over) {
+    if (!isPlainObj(base) || !isPlainObj(over)) return over;
+    var out = {};
+    Object.keys(base).forEach(function (k) {
+      if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype') out[k] = base[k];
+    });
+    Object.keys(over).forEach(function (k) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+      out[k] = isPlainObj(out[k]) && isPlainObj(over[k]) ? deepMergeSafe(out[k], over[k]) : over[k];
+    });
+    return out;
+  }
+  function tryMergeStudyValue(key, localRaw, remoteRaw) {
+    if (!localRaw || !remoteRaw || localRaw === remoteRaw) return { value: remoteRaw, mergedChanged: false };
+    var loc, rem;
+    try { loc = JSON.parse(localRaw); rem = JSON.parse(remoteRaw); } catch (e) { return { value: remoteRaw, mergedChanged: false }; }
+    if (Array.isArray(loc) && Array.isArray(rem)) {
+      if (key === 'kaoyanMath.wrong.v1') {
+        var seen = {}, mergedArr = [];
+        rem.concat(loc).forEach(function (x) {
+          var id = (x && typeof x === 'object') ? (x.id || JSON.stringify(x)) : String(x);
+          if (!seen[id]) { seen[id] = 1; mergedArr.push(x); }
+        });
+        var s1 = JSON.stringify(mergedArr);
+        return { value: s1, mergedChanged: s1 !== remoteRaw };
+      }
+      return { value: remoteRaw, mergedChanged: false };
+    }
+    if (isPlainObj(loc) && isPlainObj(rem)) {
+      var mergedObj = deepMergeSafe(loc, rem);
+      var s2 = JSON.stringify(mergedObj);
+      return { value: s2, mergedChanged: s2 !== remoteRaw };
+    }
+    return { value: remoteRaw, mergedChanged: false };
+  }
+
+  function pushBatches(items, opts) {
+    opts = opts || {};
+    var CHUNK = 150;
+    var chunks = [];
+    for (var i = 0; i < items.length; i += CHUNK) {
+      chunks.push(items.slice(i, i + CHUNK));
+    }
+    var lastRes = { serverTime: Date.now(), saved: 0 };
+    return chunks.reduce(function (p, ch) {
+      return p.then(function () {
+        var payloadStr = JSON.stringify({ items: ch, force: Boolean(opts.force) });
+        var useKeepalive = Boolean(opts.keepalive) && payloadStr.length < 60000;
+        return api('/api/sync/push', {
+          method: 'POST',
+          keepalive: useKeepalive,
+          headers: { 'Content-Type': 'application/json' },
+          body: payloadStr
+        }).then(function (r) { lastRes = r; });
+      });
+    }, Promise.resolve()).then(function () { return lastRes; });
+  }
+
   function flushDirty(keepalive) {
     if (!state.user) return Promise.resolve();
     var keys = Object.keys(state.dirty);
@@ -123,26 +190,18 @@
     var batch = [];
     keys.forEach(function (k) {
       var info = state.dirty[k];
-      batch.push({
-        key: k,
-        value: info.deleted ? null : localStorage.getItem(k),
-        deleted: info.deleted,
-        updatedAt: info.ts
-      });
+      var val = info.deleted ? null : localStorage.getItem(k);
+      if (!info.deleted && val === null) {
+        batch.push({ key: k, value: null, deleted: true, updatedAt: info.ts });
+      } else {
+        batch.push({ key: k, value: val, deleted: info.deleted, updatedAt: info.ts });
+      }
     });
     state.dirty = {};
     setSyncStatus('syncing');
 
-    return api('/api/sync/push', {
-      method: 'POST',
-      keepalive: Boolean(keepalive),
-      body: { items: batch }
-    }).then(function (res) {
-      var m = readMeta();
-      m.userId = state.user.id;
-      m.lastSyncAt = res.serverTime || Date.now();
-      saveMeta(m);
-      state.lastSyncAt = m.lastSyncAt;
+    return pushBatches(batch, { keepalive: keepalive }).then(function () {
+      // 不在这里推进 lastSyncAt（拉取游标），避免跳过其他设备在两次 pull 之间推送的更新
       setSyncStatus('ok');
     }).catch(function () {
       // 推失败则放回脏队列
@@ -166,6 +225,8 @@
         var remoteItems = res.items || [];
         var remoteMap = {};
         var changed = 0;
+        var toUpload = [];
+        var now = Date.now();
 
         state.applyingRemote = true;
         try {
@@ -179,8 +240,19 @@
                 changed++;
               }
             } else if (typeof it.value === 'string' && cur !== it.value) {
-              rawSetItem.call(localStorage, it.key, it.value);
-              changed++;
+              if (since === 0 && !options.cloudOverwrite && cur !== null) {
+                var m = tryMergeStudyValue(it.key, cur, it.value);
+                if (m.value !== cur) {
+                  rawSetItem.call(localStorage, it.key, m.value);
+                  changed++;
+                }
+                if (m.mergedChanged) {
+                  toUpload.push({ key: it.key, value: m.value, deleted: false, updatedAt: now });
+                }
+              } else {
+                rawSetItem.call(localStorage, it.key, it.value);
+                changed++;
+              }
             }
           });
         } finally {
@@ -188,7 +260,6 @@
         }
 
         // 首次同步或切换账号时，把本地独有的记录上传到云端（不丢失老数据）
-        var toUpload = [];
         if (since === 0 && !options.cloudOverwrite) {
           var locals = collectLocalItems();
           locals.forEach(function (loc) {
@@ -201,14 +272,17 @@
           state.lastSyncAt = serverTime || Date.now();
           setSyncStatus('ok');
           updateAuthButton();
-          if (changed > 0 && !options.silentToast) {
-            showToast('已从云端同步 ' + changed + ' 项学习记录', true);
+          if (changed > 0) {
+            window.dispatchEvent(new CustomEvent('ky:synced', { detail: { changed: changed } }));
+            if (!options.silentToast) {
+              showToast('已从云端同步 ' + changed + ' 项学习记录', true);
+            }
           }
           return { changed: changed, uploaded: uploaded };
         };
 
         if (toUpload.length) {
-          return api('/api/sync/push', { method: 'POST', body: { items: toUpload } })
+          return pushBatches(toUpload, { force: false })
             .then(function (pr) { return finish(pr.serverTime || res.serverTime, toUpload.length); });
         }
         return finish(res.serverTime, 0);
@@ -221,18 +295,22 @@
 
   function forcePushAll() {
     if (!state.user) return Promise.resolve();
+    if (state.timer) { clearTimeout(state.timer); state.timer = null; }
+    state.dirty = {};
     var items = collectLocalItems();
     setSyncStatus('syncing');
-    return api('/api/sync/push', { method: 'POST', body: { items: items, force: true } })
+    return pushBatches(items, { force: true })
       .then(function (res) {
         saveMeta({ userId: state.user.id, lastSyncAt: res.serverTime || Date.now() });
         state.lastSyncAt = res.serverTime || Date.now();
         setSyncStatus('ok');
         showToast('已上传本机全部 ' + items.length + ' 项记录到云端', false);
+        return items.length;
       })
       .catch(function (err) {
         setSyncStatus('error');
         showToast(err.message || '上传失败', false);
+        throw err;
       });
   }
 
@@ -245,10 +323,10 @@
       + '.ky-auth-dot.syncing{background:#d97706;animation:kyPulse 1.1s infinite;}'
       + '.ky-auth-dot.error{background:#dc2626;}'
       + '@keyframes kyPulse{0%,100%{opacity:1}50%{opacity:.35}}'
-      + '.ky-auth-mask{position:fixed;inset:0;z-index:260;background:rgba(15,20,18,.46);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;}'
+      + '.ky-auth-mask{position:fixed;inset:0;z-index:9994;background:rgba(15,20,18,.46);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;}'
       + '.ky-auth-mask[hidden]{display:none;}'
-      + '.ky-auth-card{width:100%;max-width:410px;background:var(--surface,#fffdf8);color:var(--ink,#1b211d);border:1px solid var(--line,#e0dfd4);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.22);overflow:hidden;font-family:var(--sans,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);}'
-      + '.ky-auth-hd{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 12px;border-bottom:1px solid var(--line,#e0dfd4);}'
+      + '.ky-auth-card{width:100%;max-width:410px;max-height:calc(100dvh - 32px);overflow-y:auto;background:var(--surface,#fffdf8);color:var(--ink,#1b211d);border:1px solid var(--line,#e0dfd4);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.22);font-family:var(--sans,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);}'
+      + '.ky-auth-hd{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 12px;border-bottom:1px solid var(--line,#e0dfd4);position:sticky;top:0;background:inherit;z-index:1;}'
       + '.ky-auth-hd h3{margin:0;font-size:16px;font-weight:600;font-family:var(--serif,"Noto Serif SC",serif);}'
       + '.ky-auth-x{background:none;border:0;color:var(--muted,#6d746c);font-size:20px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px;}'
       + '.ky-auth-x:hover{background:var(--surface-2,#f3f2ea);color:var(--ink,#1b211d);}'
@@ -262,7 +340,7 @@
       + '.ky-auth-input:focus{border-color:var(--accent,#2f5d8a);background:var(--surface,#fffdf8);}'
       + '.ky-auth-row{display:flex;gap:8px;}'
       + '.ky-auth-row .ky-auth-input{flex:1;min-width:0;}'
-      + '.ky-auth-btn{width:100%;padding:10px 14px;border:0;border-radius:8px;background:var(--accent,#2f5d8a);color:#fff;font-size:13.5px;font-weight:600;cursor:pointer;transition:opacity .15s;}'
+      + '.ky-auth-btn{width:100%;padding:10px 14px;border:0;border-radius:8px;background:var(--accent,#2f5d8a);color:var(--accent-ink,#fff);font-size:13.5px;font-weight:600;cursor:pointer;transition:opacity .15s;}'
       + '.ky-auth-btn:hover{opacity:.92;}'
       + '.ky-auth-btn:disabled{opacity:.5;cursor:not-allowed;}'
       + '.ky-auth-btn2{padding:9px 12px;border:1px solid var(--line,#d8d7cc);border-radius:8px;background:var(--surface,#fffdf8);color:var(--ink,#1b211d);font-size:12.5px;cursor:pointer;white-space:nowrap;}'
@@ -277,8 +355,8 @@
       + '.ky-oauth-btn:hover{border-color:var(--accent,#2f5d8a);}'
       + '.ky-oauth-btn.off{opacity:.48;cursor:not-allowed;}'
       + '.ky-auth-msg{margin-bottom:10px;padding:8px 10px;border-radius:8px;font-size:12.5px;line-height:1.45;}'
-      + '.ky-auth-msg.err{background:rgba(220,38,38,.1);color:#b91c1c;border:1px solid rgba(220,38,38,.22);}'
-      + '.ky-auth-msg.ok{background:rgba(34,160,107,.1);color:#15803d;border:1px solid rgba(34,160,107,.22);}'
+      + '.ky-auth-msg.err{background:var(--red-soft,rgba(220,38,38,.12));color:var(--red,#b91c1c);border:1px solid color-mix(in srgb,var(--red,#dc2626) 28%,transparent);}'
+      + '.ky-auth-msg.ok{background:var(--green-soft,rgba(34,160,107,.12));color:var(--green,#15803d);border:1px solid color-mix(in srgb,var(--green,#22a06b) 28%,transparent);}'
       + '.ky-auth-msg.info{background:var(--surface-2,#f3f2ea);color:var(--muted,#6d746c);border:1px solid var(--line,#e0dfd4);}'
       + '.ky-prof-box{background:var(--surface-2,#f3f2ea);border-radius:10px;padding:12px 14px;margin-bottom:14px;}'
       + '.ky-prof-name{font-size:15px;font-weight:600;margin-bottom:3px;}'
@@ -286,15 +364,19 @@
       + '.ky-prof-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;}'
       + '.ky-prof-tag{font-size:11px;padding:2px 7px;border-radius:99px;background:var(--surface,#fffdf8);border:1px solid var(--line,#d8d7cc);color:var(--muted,#6d746c);}'
       + '.ky-prof-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;}'
-      + '.ky-toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:280;background:var(--ink,#1b211d);color:var(--surface,#fffdf8);padding:9px 14px;border-radius:99px;font-size:12.5px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.22);}'
-      + '.ky-toast button{border:0;background:var(--accent,#2f5d8a);color:#fff;font-size:12px;padding:3px 9px;border-radius:99px;cursor:pointer;}'
+      + '.ky-auth-ico{position:relative;display:inline-flex;align-items:center;justify-content:center;}'
+      + '.ky-auth-ico .ky-auth-dot{position:absolute;right:-2px;top:-2px;width:6px;height:6px;border:1px solid var(--surface,#fffdf8);}'
+      + '.ky-toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:9996;max-width:calc(100vw - 32px);background:var(--ink,#1b211d);color:var(--paper,#fffdf8);padding:9px 14px;border-radius:99px;font-size:12.5px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.22);}'
+      + '.ky-toast button{border:0;background:var(--accent,#2f5d8a);color:var(--accent-ink,#fff);font-size:12px;padding:3px 9px;border-radius:99px;cursor:pointer;white-space:nowrap;}'
       + '@media (max-width:720px){'
       + ':root{--sb-h:82px !important;}'
       + '.sitebar,.topbar{box-sizing:border-box !important;flex-wrap:wrap !important;align-items:center !important;height:auto !important;min-height:var(--sb-h) !important;padding:8px 15px 6px !important;gap:6px 10px !important;}'
+      + '.wrap .sitebar,.wrap .topbar,.page .sitebar{padding-inline:0 !important;}'
       + '.sb-brand,.topbar .brand{font-size:13.5px !important;letter-spacing:.04em !important;order:1 !important;}'
       + '.sitebar .ghbtn,.topbar .ghbtn{order:2 !important;}'
       + '.sitebar .ky-tools,.topbar .ky-tools{order:3 !important;margin-left:auto !important;}'
-      + '.sb-links,.topbar nav{order:4 !important;flex:0 0 100% !important;width:100% !important;min-width:0 !important;margin-left:0 !important;padding:6px 20px 2px 0 !important;border-top:1px solid color-mix(in srgb,var(--line,#e0dfd4) 65%,transparent) !important;gap:16px !important;font-size:13.5px !important;justify-content:flex-start !important;overflow-x:auto !important;overflow-y:hidden !important;scrollbar-width:none !important;-webkit-overflow-scrolling:touch !important;}'
+      + '.sb-links,.topbar nav{order:4 !important;flex:0 0 100% !important;width:100% !important;min-width:0 !important;margin-left:0 !important;padding:6px 20px 2px 0 !important;border-top:1px solid color-mix(in srgb,var(--line,#e0dfd4) 65%,transparent) !important;gap:16px !important;font-size:13.5px !important;justify-content:flex-start !important;overflow-x:auto !important;overflow-y:hidden !important;scrollbar-width:none !important;-webkit-overflow-scrolling:touch !important;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent 100%) !important;mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent 100%) !important;}'
+      + '.sb-links::-webkit-scrollbar,.topbar nav::-webkit-scrollbar{display:none !important;}'
       + '.sb-links a,.topbar nav a{flex:none !important;white-space:nowrap !important;padding:3px 0 !important;}'
       + '}';
 
@@ -326,7 +408,12 @@
     var dotCls = 'ky-auth-dot ' + (state.syncStatus === 'syncing' ? 'syncing' : state.syncStatus === 'error' ? 'error' : 'ok');
     var label = (state.user.name || state.user.email || '已登录').slice(0, 10);
     authBtn.title = '账号与云同步：' + (state.user.email || state.user.phone || state.user.name);
-    authBtn.innerHTML = '<span class="' + dotCls + '"></span><span class="ky-lbl">' + esc(label) + '</span>';
+    authBtn.innerHTML = ''
+      + '<span class="ky-auth-ico">'
+      + '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="width:14px;height:14px">'
+      + '<circle cx="8" cy="5.5" r="2.7"/><path d="M3 13.5c.6-2.5 2.5-3.8 5-3.8s4.4 1.3 5 3.8"/></svg>'
+      + '<span class="' + dotCls + '"></span></span>'
+      + '<span class="ky-lbl">' + esc(label) + '</span>';
   }
 
   function mountButton() {
@@ -366,24 +453,54 @@
     });
   }
 
+  var prevAuthFocus = null;
   function openModal(msg, msgType) {
     ensureModal();
+    prevAuthFocus = document.activeElement;
+    var tp = document.getElementById('ky-pop');
+    if (tp) tp.hidden = true;
+    var fp = document.getElementById('ky-fpop');
+    if (fp) fp.hidden = true;
     modalMask.hidden = false;
     renderModal(msg, msgType);
+    setTimeout(function () {
+      var first = modalMask.querySelector('input:not([disabled]), button:not([disabled])');
+      if (first) first.focus();
+    }, 20);
   }
 
   function closeModal() {
-    if (modalMask) modalMask.hidden = true;
+    if (!modalMask || modalMask.hidden) return;
+    modalMask.hidden = true;
+    if (prevAuthFocus && typeof prevAuthFocus.focus === 'function') {
+      try { prevAuthFocus.focus(); } catch (e) {}
+    }
+    prevAuthFocus = null;
+  }
+
+  function setModalMsg(msg, msgType) {
+    if (!modalMask) return;
+    var slot = modalMask.querySelector('#ky-auth-msg-slot');
+    if (!slot) { renderModal(msg, msgType); return; }
+    slot.innerHTML = msg ? '<div class="ky-auth-msg ' + (msgType || 'info') + '" role="status" aria-live="polite">' + esc(msg) + '</div>' : '';
+  }
+
+  function setProfBtnsDisabled(flag) {
+    if (!modalMask) return;
+    modalMask.querySelectorAll('#ky-sync-now,#ky-sync-push,#ky-sync-pull,#ky-logout-btn').forEach(function (b) {
+      b.disabled = Boolean(flag);
+    });
   }
 
   function renderModal(msg, msgType) {
     if (!modalMask) return;
-    var msgHtml = msg ? '<div class="ky-auth-msg ' + (msgType || 'info') + '">' + esc(msg) + '</div>' : '';
+    var msgSlotHtml = '<div id="ky-auth-msg-slot">' + (msg ? '<div class="ky-auth-msg ' + (msgType || 'info') + '" role="status" aria-live="polite">' + esc(msg) + '</div>' : '') + '</div>';
 
     if (state.user) {
       var u = state.user;
       var lastTxt = state.lastSyncAt ? fmtTime(state.lastSyncAt) : '尚未同步';
       var localCount = collectLocalItems().length;
+      var dirtyCount = Object.keys(state.dirty).length;
       var provLabels = { email: '邮箱', google: 'Google', github: 'GitHub', phone: '手机号' };
       var tags = (u.providers || []).map(function (p) {
         return '<span class="ky-prof-tag">' + (provLabels[p] || p) + '</span>';
@@ -398,13 +515,13 @@
       }
 
       modalMask.innerHTML = ''
-        + '<div class="ky-auth-card" role="dialog" aria-modal="true">'
-        + '  <div class="ky-auth-hd"><h3>账号与云端同步</h3><button type="button" class="ky-auth-x" data-close>&times;</button></div>'
-        + '  <div class="ky-auth-bd">' + msgHtml
+        + '<div class="ky-auth-card" role="dialog" aria-modal="true" aria-labelledby="ky-auth-title">'
+        + '  <div class="ky-auth-hd"><h3 id="ky-auth-title">账号与云端同步</h3><button type="button" class="ky-auth-x" data-close aria-label="关闭">&times;</button></div>'
+        + '  <div class="ky-auth-bd">' + msgSlotHtml
         + '    <div class="ky-prof-box">'
         + '      <div class="ky-prof-name">' + esc(u.name || '考研人') + '</div>'
         + '      <div class="ky-prof-sub">' + esc(u.email || u.phone || '已登录账号') + '</div>'
-        + '      <div class="ky-prof-sub" style="margin-top:6px">上次同步：' + esc(lastTxt) + ' · 本机记录 ' + localCount + ' 项</div>'
+        + '      <div class="ky-prof-sub" style="margin-top:6px">上次同步：' + esc(lastTxt) + ' · 本机记录 ' + localCount + ' 项' + (dirtyCount ? ' · 待上传 ' + dirtyCount + ' 项' : '') + '</div>'
         + (tags ? '<div class="ky-prof-tags">' + tags + '</div>' : '')
         + '    </div>'
         + '    <div class="ky-prof-grid">'
@@ -422,31 +539,45 @@
 
       modalMask.querySelector('[data-close]').addEventListener('click', closeModal);
       modalMask.querySelector('#ky-sync-now').addEventListener('click', function () {
-        renderModal('正在与云端双向同步…', 'info');
+        setModalMsg('正在与云端双向同步…', 'info');
+        setProfBtnsDisabled(true);
         flushDirty(false).then(function () {
           return syncPullAndMerge({ full: true, silentToast: true });
         }).then(function (r) {
           renderModal('同步完成：拉取更新 ' + r.changed + ' 项，上传 ' + r.uploaded + ' 项。' + (r.changed ? '刷新页面后即可看到最新记录。' : ''), 'ok');
         }).catch(function (err) {
-          renderModal(err.message || '同步失败', 'err');
+          setProfBtnsDisabled(false);
+          setModalMsg(err.message || '同步失败', 'err');
         });
       });
       modalMask.querySelector('#ky-sync-push').addEventListener('click', function () {
-        renderModal('正在上传本机全部记录…', 'info');
-        forcePushAll().then(function () { renderModal('已将本机全部学习记录覆盖上传到云端。', 'ok'); });
+        setModalMsg('正在上传本机全部记录…', 'info');
+        setProfBtnsDisabled(true);
+        forcePushAll().then(function (cnt) {
+          renderModal('已将本机全部 ' + cnt + ' 项学习记录覆盖上传到云端。', 'ok');
+        }).catch(function (err) {
+          setProfBtnsDisabled(false);
+          setModalMsg(err.message || '上传失败，请稍后重试', 'err');
+        });
       });
       modalMask.querySelector('#ky-sync-pull').addEventListener('click', function () {
-        renderModal('正在从云端拉取记录…', 'info');
+        if (state.timer) { clearTimeout(state.timer); state.timer = null; }
+        state.dirty = {};
+        setModalMsg('正在从云端拉取记录…', 'info');
+        setProfBtnsDisabled(true);
         syncPullAndMerge({ full: true, cloudOverwrite: true, silentToast: true }).then(function (r) {
-          renderModal('已从云端恢复 ' + r.changed + ' 项记录，正在刷新页面…', 'ok');
+          setModalMsg('已从云端恢复 ' + r.changed + ' 项记录，正在刷新页面…', 'ok');
           setTimeout(function () { location.reload(); }, 900);
         }).catch(function (err) {
-          renderModal(err.message || '拉取失败', 'err');
+          setProfBtnsDisabled(false);
+          setModalMsg(err.message || '拉取失败', 'err');
         });
       });
       modalMask.querySelector('#ky-logout-btn').addEventListener('click', function () {
+        setProfBtnsDisabled(true);
         try { sessionStorage.removeItem(ME_CACHE_KEY); } catch (e) {}
         api('/api/auth/logout', { method: 'POST' }).finally(function () {
+          if (state.timer) { clearTimeout(state.timer); state.timer = null; }
           state.user = null;
           state.dirty = {};
           setSyncStatus('idle');
@@ -515,13 +646,13 @@
       : '<button type="button" class="ky-oauth-btn off" title="需在 Cloudflare Workers 配置 GITHUB_CLIENT_ID / SECRET">' + githubSvg() + 'GitHub（待配置）</button>';
 
     modalMask.innerHTML = ''
-      + '<div class="ky-auth-card" role="dialog" aria-modal="true">'
-      + '  <div class="ky-auth-hd"><h3>登录 · 云端保存学习记录</h3><button type="button" class="ky-auth-x" data-close>&times;</button></div>'
-      + '  <div class="ky-auth-bd">' + msgHtml
-      + '    <div class="ky-auth-tabs">'
-      + '      <button type="button" class="ky-auth-tab' + (state.mode === 'password' ? ' on' : '') + '" data-mode="password">邮箱密码</button>'
-      + '      <button type="button" class="ky-auth-tab' + (state.mode === 'emailCode' ? ' on' : '') + '" data-mode="emailCode">邮箱验证码</button>'
-      + '      <button type="button" class="ky-auth-tab' + (state.mode === 'phone' ? ' on' : '') + '" data-mode="phone">手机号</button>'
+      + '<div class="ky-auth-card" role="dialog" aria-modal="true" aria-labelledby="ky-auth-title">'
+      + '  <div class="ky-auth-hd"><h3 id="ky-auth-title">登录 · 云端保存学习记录</h3><button type="button" class="ky-auth-x" data-close aria-label="关闭">&times;</button></div>'
+      + '  <div class="ky-auth-bd">' + msgSlotHtml
+      + '    <div class="ky-auth-tabs" role="tablist">'
+      + '      <button type="button" role="tab" aria-selected="' + (state.mode === 'password') + '" class="ky-auth-tab' + (state.mode === 'password' ? ' on' : '') + '" data-mode="password">邮箱密码</button>'
+      + '      <button type="button" role="tab" aria-selected="' + (state.mode === 'emailCode') + '" class="ky-auth-tab' + (state.mode === 'emailCode' ? ' on' : '') + '" data-mode="emailCode">邮箱验证码</button>'
+      + '      <button type="button" role="tab" aria-selected="' + (state.mode === 'phone') + '" class="ky-auth-tab' + (state.mode === 'phone' ? ' on' : '') + '" data-mode="phone">手机号</button>'
       + '    </div>'
       + formHtml
       + '    <div class="ky-auth-div">其他登录方式</div>'
@@ -563,11 +694,13 @@
         api(endpoint, { method: 'POST', body: payload })
           .then(function (r) {
             startCooldown(r.cooldown || 60);
-            renderModal('验证码已发送，请查收（10 分钟内有效）。', 'ok');
+            setModalMsg('验证码已发送，请查收（10 分钟内有效）。', 'ok');
+            var codeIn = form && form.code;
+            if (codeIn) codeIn.focus();
           })
           .catch(function (err) {
             sendBtn.disabled = false;
-            renderModal(err.message || '发送失败', 'err');
+            setModalMsg(err.message || '发送失败', 'err');
           });
       });
     }
@@ -620,7 +753,7 @@
           });
         }).catch(function (err) {
           if (submitBtn) submitBtn.disabled = false;
-          renderModal(err.message || '登录失败', 'err');
+          setModalMsg(err.message || '登录失败', 'err');
         });
       });
     }
@@ -635,7 +768,11 @@
       if (state.cooldown <= 0) {
         clearInterval(state.cooldownTimer);
         state.cooldownTimer = null;
-        if (b) { b.disabled = false; b.textContent = '获取验证码'; }
+        if (b) {
+          var canSend = state.mode === 'phone' ? state.providers.phone : state.providers.emailCode;
+          b.disabled = !canSend;
+          b.textContent = '获取验证码';
+        }
       } else if (b) {
         b.disabled = true;
         b.textContent = state.cooldown + 's';
@@ -649,6 +786,8 @@
     var el = document.createElement('div');
     el.id = 'ky-sync-toast';
     el.className = 'ky-toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
     el.innerHTML = '<span>' + esc(text) + '</span>' + (withReload ? '<button type="button">刷新生效</button>' : '');
     if (withReload) {
       el.querySelector('button').addEventListener('click', function () { location.reload(); });
@@ -730,6 +869,9 @@
     });
     window.addEventListener('pagehide', function () {
       flushDirty(true);
+    });
+    window.addEventListener('online', function () {
+      if (state.user && Object.keys(state.dirty).length) flushDirty(false);
     });
   }
 

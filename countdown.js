@@ -40,7 +40,10 @@
     document.querySelectorAll('.ky-th').forEach(function (b) {
       b.classList.toggle('on', b.getAttribute('data-t') === (id || 'classic'));
     });
+    window.dispatchEvent(new CustomEvent('ky:theme', { detail: id || 'classic' }));
   }
+  window.__kyApplyTheme = applyTheme;
+  window.__kyGetTheme = getTheme;
   function getFS() {
     try { return localStorage.getItem(FS_KEY) || 'md'; } catch (e) { return 'md'; }
   }
@@ -53,13 +56,26 @@
       b.classList.toggle('on', b.getAttribute('data-fs') === (sz || 'md'));
     });
   }
+  function showGlobalToast(text, ms) {
+    var old = document.getElementById('ky-gtoast');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.id = 'ky-gtoast';
+    el.className = 'ky-gtoast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.remove(); }, ms || 2800);
+  }
+  window.__kyToast = showGlobalToast;
   function ensureThemeCSS() {
     if (document.getElementById('ky-theme-css')) return;
     if (document.querySelector('link[href*="/theme.css"],link[href^="theme.css"]')) return;
     var lk = document.createElement('link');
     lk.id = 'ky-theme-css';
     lk.rel = 'stylesheet';
-    lk.href = '/theme.css?v=20261127a';
+    lk.href = '/theme.css?v=20261130a';
     (document.head || document.documentElement).appendChild(lk);
   }
 
@@ -135,7 +151,7 @@
     return true;
   }
 
-  /* ── 3. 专注番茄钟（跨页保持运行状态） ── */
+  /* ── 3. 专注番茄钟（跨页/跨标签页保持运行状态） ── */
   function chime() {
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
@@ -152,6 +168,7 @@
         o.start(ctx.currentTime + idx * 0.16);
         o.stop(ctx.currentTime + idx * 0.16 + 0.48);
       });
+      setTimeout(function () { try { ctx.close(); } catch (e) {} }, 1200);
     } catch (e) {}
   }
 
@@ -172,10 +189,19 @@
     return h > 0 ? (h + ':' + p(m) + ':' + p(sec)) : (p(m) + ':' + p(sec));
   }
 
+  var baseTitle = '';
+  function setTitleTimer(txt) {
+    if (!baseTitle) baseTitle = document.title.replace(/^\[[\d:]+\]\s*/, '');
+    var curClean = document.title.replace(/^\[[\d:]+\]\s*/, '');
+    if (curClean && curClean !== baseTitle) baseTitle = curClean;
+    document.title = txt ? ('[' + txt + '] ' + baseTitle) : baseTitle;
+  }
+
   function initFocus() {
     var fbtn = document.getElementById('ky-fbtn');
     if (!fbtn) return;
     var pop = document.createElement('div');
+    pop.id = 'ky-fpop';
     pop.className = 'ky-fpop';
     pop.hidden = true;
     pop.innerHTML = ''
@@ -197,12 +223,21 @@
     var timeEl = document.getElementById('ky-ftime');
     var togBtn = document.getElementById('ky-ftoggle');
     var rstBtn = document.getElementById('ky-freset');
+    var tickTimer = null;
 
     function getRem() {
       if (state.running && state.endAt) {
         return Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000));
       }
       return state.rem;
+    }
+    function syncTicker() {
+      if (state.running && !tickTimer) {
+        tickTimer = setInterval(renderFocus, 1000);
+      } else if (!state.running && tickTimer) {
+        clearInterval(tickTimer);
+        tickTimer = null;
+      }
     }
     function renderFocus() {
       var r = getRem();
@@ -212,25 +247,20 @@
         state.endAt = 0;
         saveFocus(state);
         chime();
+        showGlobalToast('🎉 专注计时完成（' + state.mins + ' 分钟），稍作休息再继续！', 5000);
       }
-      timeEl.textContent = fmtSec(r);
+      var formatted = fmtSec(r);
+      timeEl.textContent = formatted;
       togBtn.textContent = state.running ? '暂停' : (r < state.mins * 60 && r > 0 ? '继续' : '开始专注');
       fbtn.classList.toggle('running', state.running);
-      fbtn.textContent = state.running ? ('⏱ ' + fmtSec(r)) : '⏱ 专注';
+      fbtn.textContent = state.running ? ('⏱ ' + formatted) : '⏱ 专注';
+      setTitleTimer(state.running ? formatted : '');
       pop.querySelectorAll('.ky-fpresets button').forEach(function (b) {
         b.classList.toggle('on', Number(b.getAttribute('data-m')) === state.mins);
       });
+      syncTicker();
     }
-
-    pop.querySelectorAll('.ky-fpresets button').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var m = Number(b.getAttribute('data-m'));
-        state = { mins: m, rem: m * 60, running: false, endAt: 0 };
-        saveFocus(state);
-        renderFocus();
-      });
-    });
-    togBtn.addEventListener('click', function () {
+    function toggleFocus() {
       if (state.running) {
         state.rem = getRem();
         state.running = false;
@@ -242,7 +272,21 @@
       }
       saveFocus(state);
       renderFocus();
+    }
+    window.__kyToggleFocus = function () {
+      toggleFocus();
+      showGlobalToast(state.running ? '⏱ 专注计时已开始（' + fmtSec(getRem()) + '）' : '⏸ 专注计时已暂停');
+    };
+
+    pop.querySelectorAll('.ky-fpresets button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var m = Number(b.getAttribute('data-m'));
+        state = { mins: m, rem: m * 60, running: false, endAt: 0 };
+        saveFocus(state);
+        renderFocus();
+      });
     });
+    togBtn.addEventListener('click', toggleFocus);
     rstBtn.addEventListener('click', function () {
       state = { mins: state.mins, rem: state.mins * 60, running: false, endAt: 0 };
       saveFocus(state);
@@ -252,13 +296,27 @@
       e.stopPropagation();
       var tp = document.getElementById('ky-pop');
       if (tp) tp.hidden = true;
+      var rect = fbtn.getBoundingClientRect();
+      pop.style.top = Math.max(40, rect.bottom + 8) + 'px';
       pop.hidden = !pop.hidden;
     });
     document.addEventListener('click', function (e) {
       if (!pop.hidden && !pop.contains(e.target) && e.target !== fbtn) pop.hidden = true;
     });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !pop.hidden) pop.hidden = true;
+    });
+    window.addEventListener('storage', function (e) {
+      if (e.key === FOCUS_KEY) {
+        state = loadFocus();
+        renderFocus();
+      } else if (e.key === THEME_KEY) {
+        applyTheme(getTheme());
+      } else if (e.key === FS_KEY) {
+        applyFS(getFS());
+      }
+    });
     renderFocus();
-    setInterval(renderFocus, 1000);
   }
 
   /* ── 4. 顶栏注入外观切换 + 快捷命令面板按钮 ── */
@@ -296,12 +354,14 @@
     applyFS(getFS());
 
     // 工具按钮组
+    var isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+    var kbdText = isMac ? '⌘K' : 'Ctrl K';
     var tools = document.createElement('div');
     tools.className = 'ky-tools';
     tools.innerHTML = ''
-      + '<button type="button" class="ky-tbtn" id="ky-cmd-btn" title="快捷跳转与命令 (⌘K / Ctrl+K)" aria-label="快捷搜索">'
+      + '<button type="button" class="ky-tbtn" id="ky-cmd-btn" title="快捷跳转与命令 (' + kbdText + ')" aria-label="快捷搜索">'
       + '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.8"/><path d="M10.8 10.8 14 14"/></svg>'
-      + '<kbd>⌘K</kbd></button>'
+      + '<kbd>' + kbdText + '</kbd></button>'
       + '<button type="button" class="ky-tbtn" id="ky-theme-btn" title="切换界面主题与字号" aria-label="切换主题">'
       + '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4"/></svg>'
       + '<span class="ky-lbl">外观</span></button>';
@@ -317,6 +377,8 @@
     var themeBtn = document.getElementById('ky-theme-btn');
     themeBtn.addEventListener('click', function (e) {
       e.stopPropagation();
+      var fp = document.getElementById('ky-fpop');
+      if (fp) fp.hidden = true;
       var r = themeBtn.getBoundingClientRect();
       pop.style.top = Math.min(window.innerHeight - 280, Math.max(48, r.bottom + 8)) + 'px';
       pop.hidden = !pop.hidden;
@@ -324,8 +386,21 @@
     document.addEventListener('click', function (e) {
       if (!pop.hidden && !pop.contains(e.target) && !themeBtn.contains(e.target)) pop.hidden = true;
     });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !pop.hidden) pop.hidden = true;
+    });
 
     // 命令面板 (Cmd/Ctrl + K)
+    function copyFeedbackEmail() {
+      var em = 'feikntn111@gmail.com';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(em).then(function () {
+          showGlobalToast('✓ 已复制反馈邮箱：' + em);
+        }).catch(function () { window.prompt('反馈邮箱：', em); });
+      } else {
+        window.prompt('反馈邮箱：', em);
+      }
+    }
     var mathBase = isStandalone ? '/' : '/math/';
     var ITEMS = [
       { label: '数学一 · 历年真题', sub: '2010–2026', url: mathBase + '?view=m1' },
@@ -343,42 +418,41 @@
         { label: '英语真题（英语一 / 英语二）', sub: '38 套逐题', url: '/exam/' },
         { label: '英语一 · 答案速查（一刷 / 二刷）', sub: 'Quick Check', url: '/english/' },
         { label: '政治真题 & 27 肖八', sub: '17年 + 8套', url: '/politics/' },
-        { label: '英语词汇 · 27 红宝书', sub: '6,529 词', url: '/vocab/' },
-        { label: '考研知识库（高数 / 线代 / 概率 / 政治一页纸）', sub: '259 篇笔记', url: '/library/' },
+        { label: '英语词汇 · 27 红宝书', sub: '6,531 词', url: '/vocab/' },
+        { label: '考研知识库（高数 / 线代 / 概率 / 政治一页纸）', sub: '260 篇笔记', url: '/library/' },
         { label: '数据备份导出与桌面版', sub: 'JSON Backup', url: '/export/' },
         { label: '使用指南与常见问题', sub: 'Guide & Shortcuts', url: '/guide/' },
-        { label: '意见反馈（复制邮箱 feikntn111@gmail.com）', sub: 'Feedback', act: function () {
-          var em = 'feikntn111@gmail.com';
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(em).then(function () { alert('已复制反馈邮箱：' + em); }).catch(function () { window.prompt('反馈邮箱：', em); });
-          } else { window.prompt('反馈邮箱：', em); }
-        } }
+        { label: '意见反馈（复制邮箱 feikntn111@gmail.com）', sub: 'Feedback', act: copyFeedbackEmail }
       ]);
     } else {
       ITEMS.push(
         { label: '使用指南与常见问题（主站）', sub: 'Guide', url: 'https://kaoyan.feikntn111.com/guide/' },
-        { label: '意见反馈（复制邮箱 feikntn111@gmail.com）', sub: 'Feedback', act: function () {
-          var em = 'feikntn111@gmail.com';
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(em).then(function () { alert('已复制反馈邮箱：' + em); }).catch(function () { window.prompt('反馈邮箱：', em); });
-          } else { window.prompt('反馈邮箱：', em); }
-        } }
+        { label: '意见反馈（复制邮箱 feikntn111@gmail.com）', sub: 'Feedback', act: copyFeedbackEmail }
       );
     }
+    ITEMS.push(
+      { label: '专注番茄钟：开始 / 暂停计时', sub: 'Focus Timer', act: function () { if (window.__kyToggleFocus) window.__kyToggleFocus(); } },
+      { label: '账号与云端同步（登录 / 立即同步）', sub: 'Cloud Sync', act: function () {
+        var ab = document.getElementById('ky-auth-btn');
+        if (ab) ab.click();
+        else showGlobalToast('当前为本地离线环境，云同步需在线访问站点');
+      } }
+    );
     THEMES.forEach(function (t) {
       ITEMS.push({ label: '切换主题：' + t.name, sub: 'Theme · ' + t.id, act: function () { applyTheme(t.id); } });
     });
 
     var mask = document.createElement('div');
     mask.className = 'ky-cmd-mask';
+    mask.id = 'ky-cmd-mask';
     mask.hidden = true;
     mask.innerHTML = ''
-      + '<div class="ky-cmd" role="dialog" aria-label="快捷导航">'
+      + '<div class="ky-cmd" role="dialog" aria-modal="true" aria-label="快捷导航">'
       + '<div class="ky-cmd-in">'
       + '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.8"/><path d="M10.8 10.8 14 14"/></svg>'
-      + '<input type="text" id="ky-cmd-q" placeholder="搜索模块、模拟卷、错题本或切换主题（如：液态玻璃、数二、肖八）…" autocomplete="off">'
+      + '<input type="text" id="ky-cmd-q" placeholder="搜索模块、模拟卷、错题本、专注或切换主题…" autocomplete="off" aria-label="快捷搜索命令">'
       + '</div>'
-      + '<div class="ky-cmd-list" id="ky-cmd-list"></div>'
+      + '<div class="ky-cmd-list" id="ky-cmd-list" role="listbox"></div>'
       + '<div class="ky-cmd-foot"><span>↑↓ 选择 · Enter 确认</span><span>Esc 关闭</span></div>'
       + '</div>';
     document.body.appendChild(mask);
@@ -387,7 +461,17 @@
     var listEl = document.getElementById('ky-cmd-list');
     var curIdx = 0;
     var curItems = ITEMS;
+    var prevFocus = null;
 
+    function updateSel() {
+      var btns = listEl.querySelectorAll('.ky-cmd-item');
+      btns.forEach(function (b, i) {
+        var on = i === curIdx;
+        b.classList.toggle('sel', on);
+        b.setAttribute('aria-selected', String(on));
+        if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' });
+      });
+    }
     function renderList() {
       var kw = (qIn.value || '').trim().toLowerCase();
       curItems = kw ? ITEMS.filter(function (it) {
@@ -395,44 +479,71 @@
       }) : ITEMS;
       if (curIdx >= curItems.length) curIdx = 0;
       listEl.innerHTML = curItems.length ? curItems.map(function (it, i) {
-        return '<button type="button" class="ky-cmd-item' + (i === curIdx ? ' sel' : '') + '" data-i="' + i + '">'
+        return '<button type="button" role="option" aria-selected="' + (i === curIdx) + '" class="ky-cmd-item' + (i === curIdx ? ' sel' : '') + '" data-i="' + i + '">'
           + '<span>' + it.label + '</span><small>' + it.sub + '</small></button>';
       }).join('') : '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">没有匹配项</div>';
     }
+    function closeCmd() {
+      if (mask.hidden) return;
+      mask.hidden = true;
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        try { prevFocus.focus(); } catch (e) {}
+      }
+      prevFocus = null;
+    }
     function execItem(it) {
       if (!it) return;
-      mask.hidden = true;
+      closeCmd();
       if (it.act) it.act();
       else if (it.url) location.href = it.url;
     }
     function openCmd() {
+      prevFocus = document.activeElement;
       pop.hidden = true;
+      var fp = document.getElementById('ky-fpop');
+      if (fp) fp.hidden = true;
+      var am = document.getElementById('ky-auth-mask');
+      if (am) am.hidden = true;
       mask.hidden = false;
       qIn.value = '';
       curIdx = 0;
       renderList();
       setTimeout(function () { qIn.focus(); }, 20);
     }
+    window.__kyOpenCmd = openCmd;
 
     document.getElementById('ky-cmd-btn').addEventListener('click', openCmd);
-    mask.addEventListener('click', function (e) { if (e.target === mask) mask.hidden = true; });
+    mask.addEventListener('click', function (e) { if (e.target === mask) closeCmd(); });
     qIn.addEventListener('input', function () { curIdx = 0; renderList(); });
     listEl.addEventListener('click', function (e) {
       var b = e.target.closest('.ky-cmd-item');
       if (b) execItem(curItems[Number(b.getAttribute('data-i'))]);
     });
+    listEl.addEventListener('mousemove', function (e) {
+      var b = e.target.closest('.ky-cmd-item');
+      if (!b) return;
+      var idx = Number(b.getAttribute('data-i'));
+      if (idx !== curIdx) {
+        curIdx = idx;
+        listEl.querySelectorAll('.ky-cmd-item').forEach(function (el, i) {
+          el.classList.toggle('sel', i === curIdx);
+          el.setAttribute('aria-selected', String(i === curIdx));
+        });
+      }
+    });
     qIn.addEventListener('keydown', function (e) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); curIdx = (curIdx + 1) % Math.max(1, curItems.length); renderList(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); curIdx = (curIdx - 1 + curItems.length) % Math.max(1, curItems.length); renderList(); }
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); curIdx = (curIdx + 1) % Math.max(1, curItems.length); updateSel(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); curIdx = (curIdx - 1 + curItems.length) % Math.max(1, curItems.length); updateSel(); }
       else if (e.key === 'Enter') { e.preventDefault(); execItem(curItems[curIdx]); }
-      else if (e.key === 'Escape') { mask.hidden = true; }
+      else if (e.key === 'Escape') { closeCmd(); }
     });
     document.addEventListener('keydown', function (e) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (mask.hidden) openCmd(); else mask.hidden = true;
+        if (mask.hidden) openCmd(); else closeCmd();
       } else if (e.key === 'Escape' && !mask.hidden) {
-        mask.hidden = true;
+        closeCmd();
       }
     });
   }
@@ -486,7 +597,7 @@
     if (!document.getElementById('ky-sync-js')) {
       var sc = document.createElement('script');
       sc.id = 'ky-sync-js';
-      sc.src = '/sync.js?v=20261127d';
+      sc.src = '/sync.js?v=20261130a';
       sc.defer = true;
       (document.body || document.documentElement).appendChild(sc);
     }
