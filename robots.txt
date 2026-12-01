@@ -1,0 +1,10 @@
+# 考研数学真题库（独立站）robots.txt
+# 允许正常网页收录，禁止爬虫批量抓取大体积 PDF 原卷和后端接口
+
+User-agent: *
+Disallow: /pdfs/
+Disallow: /api/
+
+User-agent: GoogleOther
+Disallow: /pdfs/
+Disallow: /api/
