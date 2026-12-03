@@ -75,7 +75,7 @@
     var lk = document.createElement('link');
     lk.id = 'ky-theme-css';
     lk.rel = 'stylesheet';
-    lk.href = '/theme.css?v=20261203a';
+    lk.href = '/theme.css?v=20261203b';
     (document.head || document.documentElement).appendChild(lk);
   }
 
@@ -211,6 +211,12 @@
       + '<button type="button" data-m="60">60分</button>'
       + '<button type="button" data-m="180">180模考</button>'
       + '</div>'
+      + '<form class="ky-fcustom" id="ky-fcustom" novalidate>'
+      + '<label class="ky-fclbl" for="ky-fmin">自定义</label>'
+      + '<input type="number" id="ky-fmin" min="1" max="360" step="1" inputmode="numeric" placeholder="1–360" aria-label="自定义专注分钟数">'
+      + '<span class="ky-fcunit">分</span>'
+      + '<button type="submit" id="ky-fapply">设定</button>'
+      + '</form>'
       + '<div class="ky-factions">'
       + '<button type="button" class="primary" id="ky-ftoggle">开始专注</button>'
       + '<button type="button" id="ky-freset">重置</button>'
@@ -221,6 +227,8 @@
     var timeEl = document.getElementById('ky-ftime');
     var togBtn = document.getElementById('ky-ftoggle');
     var rstBtn = document.getElementById('ky-freset');
+    var customForm = document.getElementById('ky-fcustom');
+    var minInput = document.getElementById('ky-fmin');
     var tickTimer = null;
 
     function getRem() {
@@ -257,6 +265,9 @@
       pop.querySelectorAll('.ky-fpresets button').forEach(function (b) {
         b.classList.toggle('on', Number(b.getAttribute('data-m')) === state.mins);
       });
+      if (minInput && document.activeElement !== minInput) {
+        minInput.value = String(state.mins);
+      }
       syncTicker();
     }
     function toggleFocus() {
@@ -285,6 +296,26 @@
         renderFocus();
       });
     });
+    if (customForm && minInput) {
+      minInput.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') e.stopPropagation();
+      });
+      customForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var raw = String(minInput.value || '').trim();
+        var m = Math.round(Number(raw));
+        if (!raw || !isFinite(m) || m < 1 || m > 360) {
+          showGlobalToast('请输入 1 至 360 之间的分钟数');
+          minInput.focus();
+          minInput.select();
+          return;
+        }
+        state = { mins: m, rem: m * 60, running: false, endAt: 0 };
+        saveFocus(state);
+        renderFocus();
+        showGlobalToast('专注时长已设为 ' + m + ' 分钟');
+      });
+    }
     togBtn.addEventListener('click', toggleFocus);
     rstBtn.addEventListener('click', function () {
       state = { mins: state.mins, rem: state.mins * 60, running: false, endAt: 0 };
