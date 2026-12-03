@@ -508,6 +508,25 @@ html, body { overflow-x: clip; }
 }
 
 /* ── 9. 顶栏外观切换 & 快捷搜索按钮 ────────────────────────────────────── */
+.sitebar .sb-brand,
+.topbar .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.sitebar .sb-brand::before,
+.topbar .brand::before {
+  display: none !important;
+  content: none !important;
+}
+.brand-ico {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex: none;
+  display: block;
+  object-fit: cover;
+}
 .ky-tools {
   display: inline-flex;
   align-items: center;
