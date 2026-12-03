@@ -9,6 +9,25 @@
   var THEME_KEY = 'kaoyan.theme.v1';
   var FS_KEY = 'kaoyan.fontsize.v1';
   var FOCUS_KEY = 'kaoyan.focus.v1';
+  var ACT_KEY = 'kaoyan.activity.v1';
+
+  function todayKey() {
+    var d = new Date();
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function recordStudyActivity(delta) {
+    var inc = Math.max(1, Number(delta) || 1);
+    try {
+      var raw = localStorage.getItem(ACT_KEY);
+      var map = raw ? JSON.parse(raw) : {};
+      if (!map || typeof map !== 'object' || Array.isArray(map)) map = {};
+      var k = todayKey();
+      map[k] = (Number(map[k]) || 0) + inc;
+      localStorage.setItem(ACT_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+  window.__kyRecordActivity = recordStudyActivity;
 
   var THEMES = [
     { id: 'classic',    name: '墨笺纸感',   dot: 'linear-gradient(135deg,#fdfdfb 50%,#1b736c 50%)' },
@@ -75,7 +94,7 @@
     var lk = document.createElement('link');
     lk.id = 'ky-theme-css';
     lk.rel = 'stylesheet';
-    lk.href = '/theme.css?v=20261203b';
+    lk.href = '/theme.css?v=20261203c';
     (document.head || document.documentElement).appendChild(lk);
   }
 
@@ -252,8 +271,9 @@
         state.rem = 0;
         state.endAt = 0;
         saveFocus(state);
+        recordStudyActivity(3);
         chime();
-        showGlobalToast('🎉 专注计时完成（' + state.mins + ' 分钟），稍作休息再继续！', 5000);
+        showGlobalToast('专注计时完成（' + state.mins + ' 分钟），已计入学习热力图！', 5000);
       }
       var formatted = fmtSec(r);
       timeEl.textContent = formatted;
@@ -398,10 +418,47 @@
 
     var bar = document.querySelector('.sitebar, .topbar');
     if (bar) {
+      // 顶栏左上角品牌图标 + 回到首页提示（全站 338 页统一）
+      var brand = bar.querySelector('.sb-brand, .brand');
+      if (brand && !brand.querySelector('.brand-ico')) {
+        var ico = document.createElement('img');
+        ico.className = 'brand-ico';
+        ico.src = isStandalone ? 'img/icons/f/math-48.png' : '/img/icons/f/app-48.png';
+        ico.alt = '';
+        ico.width = 24;
+        ico.height = 24;
+        brand.insertBefore(ico, brand.firstChild);
+        if (!isStandalone) {
+          brand.setAttribute('href', '/');
+          brand.setAttribute('title', '回到考研资料总库首页');
+          brand.setAttribute('aria-label', '考研资料总库，点击回到首页');
+        }
+      }
+      // 子页面导航条补上「首页」直达入口
+      var isHome = location.pathname === '/' || location.pathname === '/index.html';
+      var linksBox = bar.querySelector('.sb-links');
+      if (!isStandalone && !isHome && linksBox && !linksBox.querySelector('a[href="/"]')) {
+        var homeLink = document.createElement('a');
+        homeLink.href = '/';
+        homeLink.className = 'sb-home';
+        homeLink.textContent = '首页';
+        linksBox.insertBefore(homeLink, linksBox.firstChild);
+      }
       bar.appendChild(tools);
     } else {
       tools.style.cssText = 'position:fixed;top:12px;right:14px;z-index:90;';
       document.body.appendChild(tools);
+    }
+
+    // 进入各学习板块时按会话轻量记录每日活跃度（供首页学习热力图读取）
+    if (/^\/(math|exam|english|politics|vocab|library)\b/.test(location.pathname)) {
+      try {
+        var sk = 'ky.act.seen:' + todayKey() + ':' + location.pathname.split('/')[1];
+        if (!sessionStorage.getItem(sk)) {
+          sessionStorage.setItem(sk, '1');
+          recordStudyActivity(1);
+        }
+      } catch (e) {}
     }
 
     var themeBtn = document.getElementById('ky-theme-btn');
