@@ -950,6 +950,69 @@ html, body { overflow-x: clip; }
   -webkit-overflow-scrolling: touch;
 }
 
+/* ── 15. 成套模拟卷扇形堆叠 · 六主题适配 ───────────────────────────────── */
+:root[data-style="dark"] .mock-stack-stage,
+:root[data-style="glass-dark"] .mock-stack-stage {
+  --ms-paper-bg: #eef2f5;
+  --ms-paper-ink: #182028;
+  --ms-spine: #10151b;
+  --ms-border: #3a4550;
+  --ms-dim-opacity: 0.42;
+}
+:root[data-style="dark"] .ms-card,
+:root[data-style="glass-dark"] .ms-card {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .48), inset 7px 0 var(--ms-spine);
+}
+:root[data-style="dark"] .mock-stack-stage:hover > .ms-card[data-paper-hovered="true"],
+:root[data-style="dark"] .mock-stack-stage:hover > .ms-card:hover,
+:root[data-style="glass-dark"] .mock-stack-stage:hover > .ms-card[data-paper-hovered="true"],
+:root[data-style="glass-dark"] .mock-stack-stage:hover > .ms-card:hover {
+  box-shadow: 0 22px 40px rgba(0, 0, 0, .64), 0 6px 14px rgba(0, 0, 0, .38), inset 7px 0 var(--ms-spine);
+}
+:root[data-style="sage"] .mock-stack-stage {
+  --ms-paper-bg: #fafcf9;
+  --ms-paper-ink: #1a2a22;
+  --ms-spine: #1f3028;
+  --ms-border: #bdd0c3;
+}
+:root[data-style="eink"] .mock-stack-stage {
+  --ms-paper-bg: #ffffff;
+  --ms-paper-ink: #111111;
+  --ms-spine: #111111;
+  --ms-border: #262626;
+  --ms-dim-opacity: 0.4;
+}
+:root[data-style="eink"] .ms-card {
+  border-radius: 2px !important;
+  box-shadow: 0 2px 0 #111111, inset 7px 0 #111111 !important;
+}
+:root[data-style="eink"] .ms-vol-pill {
+  border-radius: 2px !important;
+  border-color: #262626 !important;
+  box-shadow: none !important;
+}
+:root[data-style="glass"] .ms-vol-pill,
+:root[data-style="glass-dark"] .ms-vol-pill {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
+  border-color: var(--glass-border) !important;
+}
+:root[data-style="glass"] .ms-vol-pill.is-done,
+:root[data-style="glass-dark"] .ms-vol-pill.is-done {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-style]) .mock-stack-stage {
+    --ms-paper-bg: #eef2f5;
+    --ms-paper-ink: #182028;
+    --ms-spine: #10151b;
+    --ms-border: #3a4550;
+    --ms-dim-opacity: 0.34;
+  }
+}
+
 @keyframes kyFadeIn {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }

@@ -177,7 +177,7 @@
     var lk = document.createElement('link');
     lk.id = 'ky-theme-css';
     lk.rel = 'stylesheet';
-    lk.href = '/theme.css?v=20261203e';
+    lk.href = '/theme.css?v=20261204a';
     (document.head || document.documentElement).appendChild(lk);
   }
 

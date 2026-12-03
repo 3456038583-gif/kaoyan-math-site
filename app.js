@@ -1706,7 +1706,7 @@
     return `<nav class="qjumpbar" aria-label="题号快速定位"><span class="qj-lbl">题号跳转</span>${btns}</nav>`;
   }
 
-  /* ── 成套模拟卷：识别好的整卷，题目用与真题相同的卡片渲染 ── */
+  /* ── 成套模拟卷：按套系呈扇形堆叠试卷预览（参考试卷册排布），点击进入整卷 ── */
   function builtinPapers(subject) {
     if (typeof MOCK_PAPERS === 'undefined') return [];
     return Object.keys(MOCK_PAPERS)
@@ -1715,68 +1715,257 @@
       .sort((a, b) => a - b);
   }
 
+  function formatMockSetTitle(name) {
+    return String(name || '').replace(/^([\u4e00-\u9fa5]{2})([一二三四五六七八九十\d]+套卷.*)$/, '$1 · $2');
+  }
+
+  function mockVolLabel(meta, idx) {
+    const raw = String((meta && meta.short) || '').trim();
+    const m = raw.match(/^第([一二三四五六七八九十\d]+)套$/);
+    if (m) return `卷${m[1]}`;
+    if (raw) return raw;
+    const cn = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+    return `卷${cn[idx] || (idx + 1)}`;
+  }
+
+  function mockStackStyle(idx, total) {
+    const twoRows = total > 6;
+    const perRow = twoRows ? Math.ceil(total / 2) : total;
+    const row = twoRows && idx >= perRow ? 1 : 0;
+    const col = twoRows ? idx - row * perRow : idx;
+    const rowCount = twoRows ? Math.min(perRow, total - row * perRow) : total;
+    const fan = rowCount <= 1 ? 0 : (col / (rowCount - 1)) * 4 - 2;
+    const z = twoRows ? (row === 0 ? rowCount - col : total + rowCount - col) : (total - idx);
+    return `--stack-index:${idx};--stack-fan:${fan.toFixed(3)};--stack-row:${row};--stack-z:${z}`;
+  }
+
+  const SUBJ_CN_PAREN = { 1: '数学（一）', 2: '数学（二）', 3: '数学（三）' };
+
+  function mockSheetQuestionsHTML(year, subject) {
+    const paper = PAPERS[paperKey(year, subject)] || [];
+    const qs = paper.filter(q => q.n >= 1 && q.n <= 5).slice(0, 5);
+    if (!qs.length) return '';
+    return qs.map(q => {
+      const opts = Array.isArray(q.o) && q.o.length ? q.o : [];
+      const twoCol = opts.some(t => String(t).length > 24 || /\\frac|\\dfrac|\\int|\\sum|\\begin/.test(String(t)));
+      const optHtml = opts.length
+        ? `<div class="ms-q-opts${twoCol ? ' is-2col' : ''}">${opts.map((t, i) =>
+            `<span class="ms-q-opt"><b>${'ABCD'[i]}.</b> ${safe(t)}</span>`
+          ).join('')}</div>`
+        : '';
+      return `<div class="ms-q">
+        <div class="ms-q-stem"><span class="ms-q-num">${q.n}.</span><span class="ms-q-text">${safe(q.x)}</span></div>
+        ${optHtml}
+      </div>`;
+    }).join('');
+  }
+
+  function mockSheetHTML(year, meta, volLabel, hydrateNow) {
+    const headTitle = `${meta.setName || meta.set} ${shortSubj(meta.subject)} ${volLabel}`;
+    const body = hydrateNow
+      ? mockSheetQuestionsHTML(year, meta.subject)
+      : `<div class="ms-q-skel"><span></span><span></span><span></span><span></span><span></span></div>`;
+    return `<div class="ms-a4"${hydrateNow ? '' : ` data-ms-lazy="${year}-${meta.subject}"`}>
+      <div class="ms-a4-runhead">${esc(headTitle)}</div>
+      <div class="ms-a4-title">
+        <div class="ms-a4-sub">${esc(headTitle)}</div>
+        <div class="ms-a4-subj">${SUBJ_CN_PAREN[meta.subject] || SUBJ[meta.subject]}</div>
+      </div>
+      <div class="ms-a4-sec"><b>一、选择题</b><span>本题共 10 小题，每小题 5 分，共 50 分。在每小题给出的四个选项中，只有一项符合题目要求。</span></div>
+      <div class="ms-a4-body">${body}</div>
+      <div class="ms-a4-foot">第 1 页，共 4 页</div>
+    </div>`;
+  }
+
+  function hydrateMockStack(group) {
+    if (!group || group.dataset.msHydrated === '1') return;
+    group.dataset.msHydrated = '1';
+    const lazyNodes = group.querySelectorAll('[data-ms-lazy]');
+    lazyNodes.forEach(node => {
+      const pair = String(node.dataset.msLazy || '').split('-');
+      const y = Number(pair[0]);
+      const s = Number(pair[1]);
+      node.removeAttribute('data-ms-lazy');
+      if (!y || !s) return;
+      const bodyEl = node.querySelector('.ms-a4-body');
+      if (!bodyEl) return;
+      bodyEl.innerHTML = mockSheetQuestionsHTML(y, s);
+      renderMath(bodyEl);
+    });
+  }
+
+  let mockHydrateToken = 0;
+  function scheduleMockHydration() {
+    const token = ++mockHydrateToken;
+    const runNext = () => {
+      if (token !== mockHydrateToken || state.view !== 'mock' || state.paper) return;
+      const next = appEl.querySelector('.mock-stack-group:not([data-ms-hydrated="1"])');
+      if (!next) return;
+      hydrateMockStack(next);
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(runNext, { timeout: 600 });
+      } else {
+        setTimeout(runNext, 90);
+      }
+    };
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(runNext, { timeout: 450 });
+    } else {
+      setTimeout(runNext, 120);
+    }
+  }
+
+  function setMockStackHover(group, paperYear, fromPill) {
+    if (!group) return;
+    const stage = group.querySelector('.mock-stack-stage');
+    const titleEl = group.querySelector('[data-ms-title]');
+    const metaEl = group.querySelector('.mock-stack-meta');
+    if (paperYear == null) {
+      group.querySelectorAll('.ms-card[data-paper-hovered]').forEach(c => c.removeAttribute('data-paper-hovered'));
+      if (stage) stage.classList.remove('is-vol-hover');
+      if (metaEl) metaEl.classList.remove('is-paper-hovered');
+      if (titleEl) titleEl.textContent = group.dataset.setTitle || '';
+      return;
+    }
+    hydrateMockStack(group);
+    let targetCard = null;
+    group.querySelectorAll('.ms-card').forEach(c => {
+      const match = Number(c.dataset.msPaper) === Number(paperYear);
+      if (match) {
+        c.setAttribute('data-paper-hovered', 'true');
+        targetCard = c;
+      } else {
+        c.removeAttribute('data-paper-hovered');
+      }
+    });
+    if (stage) stage.classList.toggle('is-vol-hover', !!fromPill);
+    if (metaEl) metaEl.classList.toggle('is-paper-hovered', !!targetCard);
+    if (titleEl && targetCard) {
+      titleEl.textContent = targetCard.dataset.msFullTitle || group.dataset.setTitle || '';
+    }
+  }
+
   function builtinMocksHTML(subject) {
     const years = builtinPapers(subject);
     if (!years.length) return '';
-    const sets = [];
+    const setOrder = [];
     const setNames = {};
     const setCounts = {};
+    const bySet = {};
+    if (typeof MOCK_SETS !== 'undefined' && Array.isArray(MOCK_SETS)) {
+      for (const s of MOCK_SETS) {
+        setNames[s.id] = s.name;
+      }
+    }
     for (const y of years) {
       const m = MOCK_PAPERS[y];
-      if (!sets.includes(m.set)) sets.push(m.set);
-      setNames[m.set] = m.setName || m.set;
-      setCounts[m.set] = (setCounts[m.set] || 0) + 1;
-    }
-    const cards = years.map(y => {
-      const m = MOCK_PAPERS[y];
       const paper = PAPERS[paperKey(y, m.subject)] || [];
-      if (!paper.length) return '';
-      const c = computePaperScore(y, m.subject);
-      const rec = scoreRec(y, m.subject);
-      const answered = rec ? Object.keys(rec.sel).length + Object.keys(rec.big).length : 0;
-      const status = !answered
-        ? '<span class="mp-stat">未开始</span>'
-        : `<span class="mp-stat is-on">已做 ${answered} 题 · <b>${fmtScore(c.total.score)}</b> / 150</span>`;
-      return `<button class="mockpcard" type="button" data-open-paper="${y}" data-paper-subj="${m.subject}" data-set="${esc(m.set)}" data-done="${answered > 0 ? '1' : '0'}">
-        <span class="mp-set">${esc(m.setName || m.set)}</span>
-        <strong class="mp-name">${esc(m.short || m.name)}</strong>
-        <span class="mp-meta">${SUBJ[m.subject]} · ${paper.length} 题${m.time ? ` · ${m.time} 分钟` : ''}</span>
-        ${status}
-      </button>`;
-    }).join('');
-    const done = years.map(y => {
+      if (!paper.length) continue;
+      if (!bySet[m.set]) {
+        bySet[m.set] = [];
+        setOrder.push(m.set);
+      }
+      if (!setNames[m.set]) setNames[m.set] = m.setName || m.set;
+      setCounts[m.set] = (setCounts[m.set] || 0) + 1;
+      bySet[m.set].push(y);
+    }
+    // 按 MOCK_SETS 的官方顺序排套系
+    if (typeof MOCK_SETS !== 'undefined' && Array.isArray(MOCK_SETS)) {
+      const idxMap = new Map(MOCK_SETS.map((s, i) => [s.id, i]));
+      setOrder.sort((a, b) => (idxMap.has(a) ? idxMap.get(a) : 999) - (idxMap.has(b) ? idxMap.get(b) : 999));
+    }
+
+    const doneScores = years.map(y => {
       const m = MOCK_PAPERS[y];
       const c = computePaperScore(y, m.subject);
       return c.total.set > 0 ? c.total.score : null;
     }).filter(v => v !== null);
-    const avg = done.length ? done.reduce((a, b) => a + b, 0) / done.length : null;
-    const hint = `${years.length} 套 · 题目已识别，可计时、判分、加错题本${avg === null ? '' : ` · 已做 ${done.length} 套，平均 ${fmtScore(avg)} 分`}`;
-    const activeSet = (state.mockSet && sets.includes(state.mockSet)) ? state.mockSet : 'all';
+    const avg = doneScores.length ? doneScores.reduce((a, b) => a + b, 0) / doneScores.length : null;
+    const hint = `${years.length} 套 · 悬停展开整套试卷，点击任意卷直达做题${avg === null ? '' : ` · 已做 ${doneScores.length} 套，平均 ${fmtScore(avg)} 分`}`;
+
+    const activeSet = (state.mockSet && setOrder.includes(state.mockSet)) ? state.mockSet : 'all';
     const onlyTodo = Boolean(state.mockTodo);
-    const filterBar = years.length ? `<div class="mock-filters" data-mock-filters>`
-      + (sets.length > 1
+    const filterBar = `<div class="mock-filters" data-mock-filters>`
+      + (setOrder.length > 1
         ? `<button class="mf-pill${activeSet === 'all' ? ' on' : ''}" type="button" data-mf-set="all">全部 (${years.length})</button>`
-          + sets.map(s => `<button class="mf-pill${activeSet === s ? ' on' : ''}" type="button" data-mf-set="${esc(s)}">${esc(setNames[s])} (${setCounts[s]})</button>`).join('')
+          + setOrder.map(s => `<button class="mf-pill${activeSet === s ? ' on' : ''}" type="button" data-mf-set="${esc(s)}">${esc(setNames[s])} (${setCounts[s]})</button>`).join('')
           + `<span class="mf-sep"></span>`
         : '')
       + `<button class="mf-pill${onlyTodo ? ' on' : ''}" type="button" data-mf-todo="${onlyTodo ? '1' : '0'}">只看未做</button>`
-      + `</div>` : '';
-    const cardsFiltered = years.map(y => {
-      const m = MOCK_PAPERS[y];
-      const c = computePaperScore(y, m.subject);
-      const isDone = c.total.set > 0;
-      const hide = !((activeSet === 'all' || m.set === activeSet) && (!onlyTodo || !isDone));
-      return hide ? null : y;
-    }).filter(Boolean).length;
-    const cardsHtml = cards.replace(/class="mockpcard([^"]*)" data-set="([^"]*)" data-done="([^"]*)"/g, (full, cls, s, d) => {
-      const hide = !((activeSet === 'all' || s === activeSet) && (!onlyTodo || d !== '1'));
-      return `class="mockpcard${cls}${hide ? ' mf-hide' : ''}" data-set="${s}" data-done="${d}"`;
-    });
+      + `</div>`;
+
+    const visibleGroups = [];
+    for (const setId of setOrder) {
+      if (activeSet !== 'all' && setId !== activeSet) continue;
+      const allInSet = bySet[setId] || [];
+      const items = allInSet.map((y, origIdx) => {
+        const m = MOCK_PAPERS[y];
+        const c = computePaperScore(y, m.subject);
+        const rec = scoreRec(y, m.subject);
+        const answered = rec ? Object.keys(rec.sel).length + Object.keys(rec.big).length : 0;
+        return { y, meta: m, score: c, answered, vol: mockVolLabel(m, origIdx) };
+      }).filter(it => !onlyTodo || it.answered === 0);
+      if (!items.length) continue;
+      visibleGroups.push({
+        setId,
+        rawName: setNames[setId] || setId,
+        title: formatMockSetTitle(setNames[setId] || setId),
+        items,
+        totalCount: allInSet.length
+      });
+    }
+
+    const stacksHTML = visibleGroups.map(g => {
+      const twoRows = g.items.length > 6;
+      const cardsHTML = g.items.map((it, idx) => {
+        const fullTitle = `${g.title} ${it.vol}`;
+        const badge = it.answered > 0
+          ? `<span class="ms-badge">${fmtScore(it.score.total.score)}分</span>`
+          : '';
+        return `<article class="ms-card${it.answered > 0 ? ' is-done' : ''}" style="${mockStackStyle(idx, g.items.length)}" data-ms-paper="${it.y}" data-ms-vol="${esc(it.vol)}" data-ms-full-title="${esc(fullTitle)}">
+          <button class="ms-card-hit" type="button" data-open-paper="${it.y}" data-paper-subj="${it.meta.subject}" aria-label="查看 ${esc(it.meta.name)}">
+            <div class="ms-thumb" aria-hidden="true">
+              <span class="ms-binding"></span>
+              ${mockSheetHTML(it.y, it.meta, it.vol, idx === 0)}
+              ${badge}
+            </div>
+          </button>
+        </article>`;
+      }).join('');
+
+      const first = g.items[0];
+      const doneInGroup = g.items.filter(it => it.answered > 0);
+      const groupProg = doneInGroup.length
+        ? `<p class="ms-prog">已做 <b>${doneInGroup.length}</b> / ${g.items.length} 卷 · 均分 <b>${fmtScore(doneInGroup.reduce((s, it) => s + it.score.total.score, 0) / doneInGroup.length)}</b></p>`
+        : '';
+
+      const volPillsHTML = g.items.map(it =>
+        `<button class="ms-vol-pill${it.answered > 0 ? ' is-done' : ''}" type="button" data-open-paper="${it.y}" data-paper-subj="${it.meta.subject}" data-ms-vol-ref="${it.y}" title="${esc(it.meta.name)}${it.answered > 0 ? ` · 已做 ${it.answered} 题 · ${fmtScore(it.score.total.score)} 分` : ''}"><span>${esc(it.vol)}</span>${it.answered > 0 ? `<em class="ms-vol-score">${fmtScore(it.score.total.score)}</em>` : ''}</button>`
+      ).join('');
+
+      return `<section class="mock-stack-group" data-set-group="${esc(g.setId)}" data-set-title="${esc(g.title)}">
+        <div class="mock-stack-stage${twoRows ? ' has-two-rows' : ''}" style="--stack-count:${g.items.length}" aria-label="${esc(g.title)}，共 ${g.items.length} 卷">
+          ${cardsHTML}
+        </div>
+        <div class="mock-stack-meta">
+          <h3 class="ms-title" data-ms-title>${esc(g.title)}</h3>
+          ${groupProg}
+          <div class="ms-actions">
+            <button class="ms-action-link ms-cover-link" type="button" data-open-paper="${first.y}" data-paper-subj="${first.meta.subject}">查看${esc(first.vol)} →</button>
+            ${g.items.length > 1 ? `<button class="ms-action-link ms-more-btn" type="button" data-ms-expand aria-expanded="false" data-total="${g.items.length}">查看全部 ${g.items.length} 卷</button>` : ''}
+          </div>
+          <nav class="ms-vol-list" aria-label="${esc(g.title)}按卷浏览">${volPillsHTML}</nav>
+        </div>
+      </section>`;
+    }).join('');
+
+    const dirClass = visibleGroups.length === 1 ? 'mock-stack-directory is-single' : 'mock-stack-directory';
+    const emptyBlock = visibleGroups.length ? '' : `<div class="mock-empty" data-mock-empty>当前筛选条件下没有未做的模拟卷 🎉</div>`;
     return `<section class="section builtinmocks">
       <div class="sec-head"><h2>成套模拟卷</h2><span class="hint">${hint}</span></div>
-      <p class="builtin-note">这些卷子的题目按真题样式排好：点进去就是整卷，选填点 ✓/✗、大题填分数，右上角显示实时得分；「答案 · 解析」里是原解析册的内容。</p>
+      <p class="builtin-note">按套系堆叠陈列：鼠标移上试卷堆即可扇形展开预览各卷首题，点任意一卷直接进入整卷做题与判分。</p>
       ${filterBar}
-      <div class="mockpgrid">${cardsHtml}<div class="mock-empty" data-mock-empty${cardsFiltered ? ' hidden' : ''}>当前筛选条件下没有未做的模拟卷 🎉</div></div>
+      <div class="${dirClass}">${stacksHTML}${emptyBlock}</div>
     </section>`;
   }
 
@@ -3189,6 +3378,7 @@
     });
     renderYearProgress();
     renderMockBar();
+    if (state.view === 'mock' && !state.paper) scheduleMockHydration();
   }
 
   function renderMath(root) {
@@ -3372,6 +3562,21 @@
       return;
     }
 
+    // 模拟卷堆叠展开「查看全部 N 卷」
+    const msExpand = e.target.closest('[data-ms-expand]');
+    if (msExpand) {
+      const group = msExpand.closest('.mock-stack-group');
+      if (group) {
+        hydrateMockStack(group);
+        const expanded = !group.classList.contains('is-expanded');
+        group.classList.toggle('is-expanded', expanded);
+        msExpand.setAttribute('aria-expanded', String(expanded));
+        const total = Number(msExpand.dataset.total) || group.querySelectorAll('.ms-card').length;
+        msExpand.textContent = expanded ? '收起' : `查看全部 ${total} 卷`;
+      }
+      return;
+    }
+
     // 模拟卷套系筛选与「只看未做」
     const mfSet = e.target.closest('[data-mf-set]');
     const mfTodo = e.target.closest('[data-mf-todo]');
@@ -3380,27 +3585,21 @@
       const sec = bar && bar.closest('.builtinmocks');
       if (bar && sec) {
         if (mfSet) {
-          bar.querySelectorAll('[data-mf-set]').forEach(b => b.classList.toggle('on', b === mfSet));
+          state.mockSet = mfSet.dataset.mfSet || 'all';
         }
         if (mfTodo) {
-          const nxt = mfTodo.dataset.mfTodo === '1' ? '0' : '1';
-          mfTodo.dataset.mfTodo = nxt;
-          mfTodo.classList.toggle('on', nxt === '1');
+          state.mockTodo = mfTodo.dataset.mfTodo !== '1';
         }
-        const activeSet = (bar.querySelector('[data-mf-set].on') || {}).dataset?.mfSet || 'all';
-        const onlyTodo = (bar.querySelector('[data-mf-todo]') || {}).dataset?.mfTodo === '1';
-        state.mockSet = activeSet;
-        state.mockTodo = onlyTodo;
-        let visible = 0;
-        sec.querySelectorAll('.mockpcard').forEach(c => {
-          const okSet = activeSet === 'all' || c.dataset.set === activeSet;
-          const okTodo = !onlyTodo || c.dataset.done !== '1';
-          const show = okSet && okTodo;
-          c.classList.toggle('mf-hide', !show);
-          if (show) visible++;
-        });
-        const emp = sec.querySelector('[data-mock-empty]');
-        if (emp) emp.hidden = visible > 0;
+        const tpl = document.createElement('template');
+        tpl.innerHTML = builtinMocksHTML(state.mockSubject).trim();
+        const nextSec = tpl.content.firstElementChild;
+        if (nextSec) {
+          sec.replaceWith(nextSec);
+          renderMath(nextSec);
+          VIEW_CACHE.delete(cacheKeyOf());
+          VIEW_CACHE.set(cacheKeyOf(), [...appEl.childNodes]);
+          scheduleMockHydration();
+        }
       }
       return;
     }
@@ -3920,6 +4119,58 @@
       render();
       scrollTop();
     }
+  });
+
+  // 成套模拟卷扇形堆叠：悬停/聚焦某张试卷或下方卷号时联动高亮并更新标题
+  appEl.addEventListener('mouseover', e => {
+    const group = e.target.closest('.mock-stack-group');
+    if (!group) return;
+    hydrateMockStack(group);
+    const card = e.target.closest('.ms-card');
+    if (card) {
+      setMockStackHover(group, card.dataset.msPaper, false);
+      return;
+    }
+    const pill = e.target.closest('.ms-vol-pill[data-ms-vol-ref]');
+    if (pill) {
+      setMockStackHover(group, pill.dataset.msVolRef, true);
+    }
+  });
+
+  appEl.addEventListener('mouseout', e => {
+    const group = e.target.closest('.mock-stack-group');
+    if (!group) return;
+    const rel = e.relatedTarget;
+    if (rel && rel.nodeType === 1) {
+      if (rel.closest('.mock-stack-stage') && group.contains(rel)) return;
+      if (rel.closest('.ms-vol-pill[data-ms-vol-ref]') && group.contains(rel)) return;
+    }
+    if (e.target.closest('.mock-stack-stage') || e.target.closest('.ms-vol-pill[data-ms-vol-ref]')) {
+      setMockStackHover(group, null, false);
+    }
+  });
+
+  appEl.addEventListener('focusin', e => {
+    const group = e.target.closest('.mock-stack-group');
+    if (!group) return;
+    hydrateMockStack(group);
+    const card = e.target.closest('.ms-card');
+    if (card) {
+      setMockStackHover(group, card.dataset.msPaper, false);
+      return;
+    }
+    const pill = e.target.closest('.ms-vol-pill[data-ms-vol-ref]');
+    if (pill) {
+      setMockStackHover(group, pill.dataset.msVolRef, true);
+    }
+  });
+
+  appEl.addEventListener('focusout', e => {
+    const group = e.target.closest('.mock-stack-group');
+    if (!group) return;
+    const rel = e.relatedTarget;
+    if (rel && rel.nodeType === 1 && group.contains(rel) && (rel.closest('.ms-card') || rel.closest('.ms-vol-pill[data-ms-vol-ref]'))) return;
+    setMockStackHover(group, null, false);
   });
 
   appEl.addEventListener('submit', e => {
