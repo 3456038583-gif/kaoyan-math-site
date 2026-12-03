@@ -1,9 +1,18 @@
 /* ==========================================================================
    考研资料总库 · 全站多主题引擎 & 全局交互组件样式 (theme.css)
-   6 套主题：classic(经典纸感) | glass(液态玻璃) | glass-dark(暗夜玻璃)
+   6 套主题：classic(墨笺纸感) | glass(液态玻璃) | glass-dark(暗夜玻璃)
              dark(静谧深色) | sage(护眼青笺) | eink(水墨宣纸)
    ========================================================================== */
 @view-transition { navigation: auto; }
+html, body { overflow-x: clip; }
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent, #1b736c);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--accent-soft, #d7efec);
+  color: var(--accent-soft-ink, var(--ink, #141414));
+}
 :root[data-style="dark"] { background-color: #121614; }
 :root[data-style="sage"] { background-color: #e6efe8; }
 :root[data-style="eink"] { background-color: #ffffff; }
@@ -44,6 +53,7 @@
   --surface: #1a201c !important;
   --surface-2: #222924 !important;
   --ink: #e9eeea !important;
+  --ink-2: #c5cec8 !important;
   --muted: #98a49c !important;
   --line: #2c352f !important;
   --line-soft: #242b26 !important;
@@ -51,7 +61,9 @@
   --mask: #232c26 !important;
   --accent: #7ab0df !important;
   --accent-soft: #1b2c3b !important;
+  --accent-soft-ink: #b9dbf7 !important;
   --accent-ink: #0a1218 !important;
+  --focus-ring: #7ab0df !important;
   --gold: #d6a95e !important;
   --red: #e07a68 !important;
   --red-soft: #311d1a !important;
@@ -83,14 +95,17 @@
   --surface: #f2f7f3 !important;
   --surface-2: #dce8df !important;
   --ink: #1a2a22 !important;
-  --muted: #53695d !important;
+  --ink-2: #2f453a !important;
+  --muted: #4b6155 !important;
   --line: #c6d7cb !important;
   --line-soft: #d5e3d9 !important;
-  --line-strong: #9ab5a3 !important;
+  --line-strong: #2d4c3b !important;
   --mask: #d9e6dc !important;
   --accent: #22664b !important;
   --accent-soft: #d2e7dc !important;
+  --accent-soft-ink: #164834 !important;
   --accent-ink: #ffffff !important;
+  --focus-ring: #22664b !important;
   --gold: #9a7428 !important;
   --red: #a33d32 !important;
   --red-soft: #f2deda !important;
@@ -111,14 +126,17 @@
   --surface: #ffffff !important;
   --surface-2: #f4f4f2 !important;
   --ink: #111111 !important;
+  --ink-2: #2a2a2a !important;
   --muted: #525252 !important;
   --line: #d4d4d0 !important;
   --line-soft: #e6e6e2 !important;
-  --line-strong: #262626 !important;
+  --line-strong: #111111 !important;
   --mask: #efefef !important;
   --accent: #111111 !important;
   --accent-soft: #ededeb !important;
+  --accent-soft-ink: #111111 !important;
   --accent-ink: #ffffff !important;
+  --focus-ring: #111111 !important;
   --gold: #404040 !important;
   --red: #111111 !important;
   --red-soft: #ecece9 !important;
@@ -133,6 +151,8 @@
 :root[data-style="eink"] .qcard,
 :root[data-style="eink"] .mockpcard,
 :root[data-style="eink"] .scorecard,
+:root[data-style="eink"] .desk-ledger,
+:root[data-style="eink"] .gfb-card,
 :root[data-style="eink"] .q {
   box-shadow: none !important;
   border-color: #262626 !important;
@@ -145,14 +165,17 @@
   --surface: rgba(255, 255, 255, 0.62) !important;
   --surface-2: rgba(255, 255, 255, 0.44) !important;
   --ink: #0f172a !important;
+  --ink-2: #334155 !important;
   --muted: #475569 !important;
   --line: rgba(255, 255, 255, 0.72) !important;
   --line-soft: rgba(148, 163, 184, 0.24) !important;
-  --line-strong: rgba(100, 116, 139, 0.42) !important;
+  --line-strong: rgba(15, 23, 42, 0.28) !important;
   --mask: rgba(255, 255, 255, 0.48) !important;
   --accent: #1d5fb8 !important;
   --accent-soft: rgba(29, 95, 184, 0.12) !important;
+  --accent-soft-ink: #144385 !important;
   --accent-ink: #ffffff !important;
+  --focus-ring: #1d5fb8 !important;
   --gold: #b47c24 !important;
   --red: #c23b3b !important;
   --red-soft: rgba(194, 59, 59, 0.12) !important;
@@ -190,6 +213,7 @@
   --surface: rgba(20, 30, 50, 0.56) !important;
   --surface-2: rgba(28, 41, 66, 0.48) !important;
   --ink: #eef4ff !important;
+  --ink-2: #cbd9ee !important;
   --muted: #9eb2cf !important;
   --line: rgba(173, 208, 255, 0.17) !important;
   --line-soft: rgba(173, 208, 255, 0.1) !important;
@@ -197,7 +221,9 @@
   --mask: rgba(148, 191, 255, 0.12) !important;
   --accent: #73b9ff !important;
   --accent-soft: rgba(115, 185, 255, 0.16) !important;
+  --accent-soft-ink: #bfe0ff !important;
   --accent-ink: #071221 !important;
+  --focus-ring: #73b9ff !important;
   --gold: #eab967 !important;
   --red: #ff8577 !important;
   --red-soft: rgba(255, 133, 119, 0.16) !important;
@@ -306,13 +332,48 @@
   border-radius: 0 0 16px 16px !important;
 }
 
-/* 首页 .topbar */
-:root[data-style="glass"] .topbar,
-:root[data-style="glass-dark"] .topbar {
-  padding-inline: 16px !important;
-  border-left: 1px solid var(--glass-border);
-  border-right: 1px solid var(--glass-border);
-  border-radius: 0 0 16px 16px;
+/* 首页 .topbar-wrap / .topbar */
+:root[data-style="glass"] .topbar-wrap,
+:root[data-style="glass-dark"] .topbar-wrap {
+  background: var(--glass-bg-strong) !important;
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-bottom: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-specular);
+}
+:root[data-style="glass"] .topbar-wrap .topbar,
+:root[data-style="glass-dark"] .topbar-wrap .topbar {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+:root[data-style="glass"] .desk-ledger,
+:root[data-style="glass-dark"] .desk-ledger {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 16px !important;
+  padding: 8px 16px;
+  box-shadow: var(--shadow) !important;
+}
+:root[data-style="glass"] .desk-ledger .dash-strip,
+:root[data-style="glass"] .desk-ledger .checkin-strip,
+:root[data-style="glass-dark"] .desk-ledger .dash-strip,
+:root[data-style="glass-dark"] .desk-ledger .checkin-strip {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+:root[data-style="glass"] .cards .card,
+:root[data-style="glass-dark"] .cards .card {
+  padding: 20px !important;
 }
 
 /* 知识库二级搜索条 */
@@ -571,7 +632,7 @@
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
-  transition: all .15s;
+  transition: border-color .15s, background-color .15s, color .15s;
 }
 .ky-fs button.on {
   border-color: var(--accent);
@@ -823,6 +884,12 @@
 @keyframes kyFpopIn {
   from { opacity: 0; transform: translate(-50%, -4px); }
   to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ky-prog, .ky-tbtn, .ky-pop, .ky-th, .ky-fs button, .cd-focus-btn, .ky-fpop, .ky-cmd-mask, .ky-top, .ky-gtoast {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 @media print {
   :root[data-style="dark"],

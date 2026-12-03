@@ -11,7 +11,7 @@
   var FOCUS_KEY = 'kaoyan.focus.v1';
 
   var THEMES = [
-    { id: 'classic',    name: '经典纸感',   dot: 'linear-gradient(135deg,#f5f4ee 50%,#2f5d8a 50%)' },
+    { id: 'classic',    name: '墨笺纸感',   dot: 'linear-gradient(135deg,#fdfdfb 50%,#1b736c 50%)' },
     { id: 'glass',      name: '液态玻璃',   dot: 'linear-gradient(135deg,#bae6fd,#e9d5ff,#a7f3d0)' },
     { id: 'glass-dark', name: '暗夜玻璃',   dot: 'linear-gradient(135deg,#0f172a,#1e3a8a,#4c1d95)' },
     { id: 'dark',       name: '静谧深色',   dot: 'linear-gradient(135deg,#121614 50%,#7ab0df 50%)' },
@@ -75,7 +75,7 @@
     var lk = document.createElement('link');
     lk.id = 'ky-theme-css';
     lk.rel = 'stylesheet';
-    lk.href = '/theme.css?v=20261130a';
+    lk.href = '/theme.css?v=20261203a';
     (document.head || document.documentElement).appendChild(lk);
   }
 
@@ -92,24 +92,22 @@
       + 'font-family:var(--sans,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);'
       + 'color:var(--muted,#6d746c);font-size:12.5px;line-height:1.5;'
       + '-webkit-font-smoothing:antialiased;}'
-      + '.cd-in{max-width:1200px;margin:0 auto;padding:7px 15px;'
-      + 'display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;}'
+      + '.cd-in{max-width:1360px;margin:0 auto;padding:8px 16px;'
+      + 'display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;}'
       + '.cd-tag{display:inline-flex;align-items:center;gap:6px;'
       + 'font-family:var(--serif,"Noto Serif SC","Songti SC",serif);'
-      + 'font-size:12.5px;letter-spacing:.06em;color:var(--ink,#1b211d);}'
-      + '.cd-tag::before{content:"";width:5px;height:5px;border-radius:50%;'
-      + 'background:var(--red,#a33a2c);display:inline-block;}'
+      + 'font-size:13px;font-weight:700;color:var(--ink,#141414);}'
       + '.cd-nums{display:inline-flex;align-items:baseline;gap:2px;'
       + 'font-family:var(--mono,"IBM Plex Mono",ui-monospace,Menlo,monospace);'
-      + 'font-variant-numeric:tabular-nums;color:var(--red,#a33a2c);font-weight:600;}'
-      + '.cd-d{font-size:16px;letter-spacing:.02em;}'
-      + '.cd-unit{font-size:11.5px;color:var(--muted,#6d746c);font-weight:400;}'
+      + 'font-variant-numeric:tabular-nums;color:var(--red,#9f3528);font-weight:600;}'
+      + '.cd-d{font-size:16px;}'
+      + '.cd-unit{font-size:12px;color:var(--muted,#555555);font-weight:400;}'
       + '.cd-date{font-family:var(--mono,"IBM Plex Mono",ui-monospace,Menlo,monospace);'
-      + 'font-size:11.5px;letter-spacing:.04em;color:var(--muted,#6d746c);}'
-      + '.cd-sep{color:var(--line-strong,#bcbcae);}'
-      + '.cd-done{color:var(--accent,#2f5d8a);font-family:var(--mono,monospace);font-weight:400;}'
+      + 'font-size:12px;color:var(--muted,#555555);}'
+      + '.cd-sep{width:1px;height:12px;background:var(--line,#dfdfd9);display:inline-block;}'
+      + '.cd-done{color:var(--accent,#1b736c);font-family:var(--mono,monospace);font-weight:600;}'
       + '@media (max-width:640px){'
-      + '.cd-in{padding:6px 12px;gap:7px;font-size:12px;}'
+      + '.cd-in{padding:6px 12px;gap:8px;font-size:12px;}'
       + '.cd-date{display:none;}.cd-sep{display:none;}'
       + '.cd-d{font-size:15px;}'
       + '}'
@@ -130,10 +128,10 @@
       + '<span class="cd-nums" id="cd-nums">'
       + '<span class="cd-d" id="cd-d">--</span><span class="cd-unit">天</span>'
       + '</span>'
-      + '<span class="cd-sep">·</span>'
+      + '<span class="cd-sep" aria-hidden="true"></span>'
       + '<span class="cd-date">' + DATE_TEXT + ' 08:30 开考</span>'
       + '<span class="cd-focus-wrap">'
-      + '<button type="button" class="cd-focus-btn" id="ky-fbtn" title="专注番茄钟 / 模考计时器">⏱ 专注</button>'
+      + '<button type="button" class="cd-focus-btn" id="ky-fbtn" title="专注番茄钟 / 模考计时器"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.5V8.5L10 9.8M6 1.5h4" stroke-linecap="round"/></svg>专注</button>'
       + '</span>'
       + '</div>';
     return bar;
@@ -253,7 +251,8 @@
       timeEl.textContent = formatted;
       togBtn.textContent = state.running ? '暂停' : (r < state.mins * 60 && r > 0 ? '继续' : '开始专注');
       fbtn.classList.toggle('running', state.running);
-      fbtn.textContent = state.running ? ('⏱ ' + formatted) : '⏱ 专注';
+      var ico = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.5V8.5L10 9.8M6 1.5h4" stroke-linecap="round"/></svg>';
+      fbtn.innerHTML = ico + (state.running ? formatted : '专注');
       setTitleTimer(state.running ? formatted : '');
       pop.querySelectorAll('.ky-fpresets button').forEach(function (b) {
         b.classList.toggle('on', Number(b.getAttribute('data-m')) === state.mins);
@@ -275,7 +274,7 @@
     }
     window.__kyToggleFocus = function () {
       toggleFocus();
-      showGlobalToast(state.running ? '⏱ 专注计时已开始（' + fmtSec(getRem()) + '）' : '⏸ 专注计时已暂停');
+      showGlobalToast(state.running ? '专注计时已开始（' + fmtSec(getRem()) + '）' : '专注计时已暂停');
     };
 
     pop.querySelectorAll('.ky-fpresets button').forEach(function (b) {
