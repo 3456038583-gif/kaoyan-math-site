@@ -153,6 +153,20 @@
       return { value: remoteRaw, mergedChanged: false };
     }
     if (isPlainObj(loc) && isPlainObj(rem)) {
+      if (key === 'kaoyan.studylog.v1') {
+        var outLog = {};
+        Object.keys(loc).concat(Object.keys(rem)).forEach(function (ds) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return;
+          var a = isPlainObj(loc[ds]) ? loc[ds] : {};
+          var b = isPlainObj(rem[ds]) ? rem[ds] : {};
+          outLog[ds] = {
+            q: Math.max(Number(a.q) || 0, Number(b.q) || 0),
+            m: Math.max(Number(a.m) || 0, Number(b.m) || 0)
+          };
+        });
+        var sLog = JSON.stringify(outLog);
+        return { value: sLog, mergedChanged: sLog !== remoteRaw };
+      }
       var mergedObj = deepMergeSafe(loc, rem);
       var s2 = JSON.stringify(mergedObj);
       return { value: s2, mergedChanged: s2 !== remoteRaw };
@@ -229,6 +243,7 @@
         var now = Date.now();
 
         state.applyingRemote = true;
+        window.__kySyncApplying = true;
         try {
           remoteItems.forEach(function (it) {
             remoteMap[it.key] = it;
@@ -257,6 +272,7 @@
           });
         } finally {
           state.applyingRemote = false;
+          window.__kySyncApplying = false;
         }
 
         // 首次同步或切换账号时，把本地独有的记录上传到云端（不丢失老数据）

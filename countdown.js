@@ -9,25 +9,108 @@
   var THEME_KEY = 'kaoyan.theme.v1';
   var FS_KEY = 'kaoyan.fontsize.v1';
   var FOCUS_KEY = 'kaoyan.focus.v1';
-  var ACT_KEY = 'kaoyan.activity.v1';
+  var LOG_KEY = 'kaoyan.studylog.v1';
 
   function todayKey() {
     var d = new Date();
     var p = function (n) { return (n < 10 ? '0' : '') + n; };
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
-  function recordStudyActivity(delta) {
-    var inc = Math.max(1, Number(delta) || 1);
+
+  var _tracking = false;
+  function addStudyLog(deltaQ, deltaM) {
+    var dq = Math.max(0, Math.round(Number(deltaQ) || 0));
+    var dm = Math.max(0, Math.round(Number(deltaM) || 0));
+    if (!dq && !dm) return;
+    _tracking = true;
     try {
-      var raw = localStorage.getItem(ACT_KEY);
+      var raw = localStorage.getItem(LOG_KEY);
       var map = raw ? JSON.parse(raw) : {};
       if (!map || typeof map !== 'object' || Array.isArray(map)) map = {};
       var k = todayKey();
-      map[k] = (Number(map[k]) || 0) + inc;
-      localStorage.setItem(ACT_KEY, JSON.stringify(map));
+      var cur = (map[k] && typeof map[k] === 'object') ? map[k] : { q: 0, m: 0 };
+      cur.q = (Number(cur.q) || 0) + dq;
+      cur.m = (Number(cur.m) || 0) + dm;
+      map[k] = cur;
+      localStorage.setItem(LOG_KEY, JSON.stringify(map));
     } catch (e) {}
+    _tracking = false;
   }
-  window.__kyRecordActivity = recordStudyActivity;
+  window.__kyAddStudyLog = addStudyLog;
+
+  function countStudyItems(key, rawStr) {
+    if (!rawStr) return 0;
+    try {
+      var v = JSON.parse(rawStr);
+      if (key === 'kaoyanMath.scores.v1' && v && typeof v === 'object') {
+        var n = 0;
+        Object.keys(v).forEach(function (pk) {
+          var o = v[pk];
+          if (!o || typeof o !== 'object') return;
+          if (o.sel && typeof o.sel === 'object') n += Object.keys(o.sel).length;
+          if (o.big && typeof o.big === 'object') n += Object.keys(o.big).length;
+          if (!o.sel && !o.big) n += Object.keys(o).length;
+        });
+        return n;
+      }
+      if ((key.indexOf('kaoyan-exam:') === 0 || key.indexOf('kaoyan-politics:') === 0) && v && typeof v === 'object') {
+        if (v.picks && typeof v.picks === 'object') return Object.keys(v.picks).length;
+        return Object.keys(v).length;
+      }
+      if (Array.isArray(v)) return v.length;
+      if (v && typeof v === 'object') return Object.keys(v).length;
+    } catch (e) {}
+    return rawStr ? 1 : 0;
+  }
+
+  function isTrackedStudyKey(k) {
+    if (!k || typeof k !== 'string' || k === LOG_KEY) return false;
+    if (k === 'kaoyanMath.scores.v1' || k === 'kaoyanMath.mock.v1' || k === 'kaoyanMath.wrong.v1' || k === 'kaoyanMath.notes.v1') return true;
+    if (k.indexOf('kaoyan-exam:') === 0 && k.indexOf('summary') < 0) return true;
+    if (k.indexOf('kaoyan-politics:') === 0 && k.indexOf('score') < 0) return true;
+    if (k.indexOf('kaoyan-jieti-') === 0) return true;
+    if (k.indexOf('kaoyan-vocab.') === 0 && k !== 'kaoyan-vocab.pos.v1') return true;
+    if (k.indexOf('kaoyan.eng.') === 0) return true;
+    return false;
+  }
+
+  function installStudyTracker() {
+    if (window.__kyStudyTrackerInstalled) return;
+    window.__kyStudyTrackerInstalled = true;
+
+    // 1. 监听各科答题/记分/背词写入，自动统计当日做题与复习条目数
+    var prevSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      var shouldTrack = !_tracking && !window.__kySyncApplying && this === window.localStorage && isTrackedStudyKey(k);
+      var oldVal = shouldTrack ? this.getItem(k) : null;
+      prevSetItem.call(this, k, v);
+      if (shouldTrack && oldVal !== String(v)) {
+        var beforeN = countStudyItems(k, oldVal);
+        var afterN = countStudyItems(k, String(v));
+        var diff = afterN - beforeN;
+        // 新增条目按实际差值计入（单次上限 20 防导入异常），原地修改记 1 次练习
+        var delta = diff > 0 ? Math.min(20, diff) : (diff === 0 ? 1 : 0);
+        if (delta > 0) addStudyLog(delta, 0);
+      }
+    };
+
+    // 2. 前台有效学习时长统计（每满 60 秒且 3 分钟内有交互，记 +1 分钟）
+    var isStandaloneMath = location.hostname.indexOf('math.') === 0;
+    var isStudyPage = isStandaloneMath || /^\/(math|exam|english|politics|vocab|library)\b/.test(location.pathname);
+    if (isStudyPage) {
+      var lastActive = Date.now();
+      var bump = function () { lastActive = Date.now(); };
+      ['pointerdown', 'keydown', 'scroll', 'wheel', 'touchstart'].forEach(function (ev) {
+        window.addEventListener(ev, bump, { passive: true });
+      });
+      setInterval(function () {
+        if (document.visibilityState === 'visible' && (Date.now() - lastActive) < 180000) {
+          addStudyLog(0, 1);
+        }
+      }, 60000);
+    }
+  }
+  installStudyTracker();
 
   var THEMES = [
     { id: 'classic',    name: '墨笺纸感',   dot: 'linear-gradient(135deg,#fdfdfb 50%,#1b736c 50%)' },
@@ -94,7 +177,7 @@
     var lk = document.createElement('link');
     lk.id = 'ky-theme-css';
     lk.rel = 'stylesheet';
-    lk.href = '/theme.css?v=20261203c';
+    lk.href = '/theme.css?v=20261203d';
     (document.head || document.documentElement).appendChild(lk);
   }
 
@@ -271,9 +354,9 @@
         state.rem = 0;
         state.endAt = 0;
         saveFocus(state);
-        recordStudyActivity(3);
+        addStudyLog(0, Math.max(1, Math.round(Number(state.mins) || 25)));
         chime();
-        showGlobalToast('专注计时完成（' + state.mins + ' 分钟），已计入学习热力图！', 5000);
+        showGlobalToast('专注计时完成（' + state.mins + ' 分钟），已计入学习时长！', 5000);
       }
       var formatted = fmtSec(r);
       timeEl.textContent = formatted;
@@ -448,17 +531,6 @@
     } else {
       tools.style.cssText = 'position:fixed;top:12px;right:14px;z-index:90;';
       document.body.appendChild(tools);
-    }
-
-    // 进入各学习板块时按会话轻量记录每日活跃度（供首页学习热力图读取）
-    if (/^\/(math|exam|english|politics|vocab|library)\b/.test(location.pathname)) {
-      try {
-        var sk = 'ky.act.seen:' + todayKey() + ':' + location.pathname.split('/')[1];
-        if (!sessionStorage.getItem(sk)) {
-          sessionStorage.setItem(sk, '1');
-          recordStudyActivity(1);
-        }
-      } catch (e) {}
     }
 
     var themeBtn = document.getElementById('ky-theme-btn');
@@ -684,7 +756,7 @@
     if (!document.getElementById('ky-sync-js')) {
       var sc = document.createElement('script');
       sc.id = 'ky-sync-js';
-      sc.src = '/sync.js?v=20261130a';
+      sc.src = '/sync.js?v=20261203d';
       sc.defer = true;
       (document.body || document.documentElement).appendChild(sc);
     }
