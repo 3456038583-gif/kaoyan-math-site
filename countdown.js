@@ -574,9 +574,11 @@
       ITEMS = [
         { label: '首页 · 考研资料总库', sub: 'Home', url: '/' }
       ].concat(ITEMS, [
-        { label: '英语真题（英语一 / 英语二）', sub: '38 套逐题', url: '/exam/' },
+        { label: '考研英语（英一 / 英二真题与作文）', sub: '38 套 + 作文', url: '/exam/' },
         { label: '英语一 · 答案速查（一刷 / 二刷）', sub: 'Quick Check', url: '/english/' },
-        { label: '政治真题 & 27 肖八', sub: '17年 + 8套', url: '/politics/' },
+        { label: '考研政治（真题 / 27 肖八 / 27 肖四）', sub: '17年 + 8套 + 4套', url: '/politics/' },
+        { label: '政治 · 2027 肖四终极预测（4 套）', sub: 'Xiao4', url: '/politics/xiao4-1' },
+        { label: '政治 · 2027 肖八模拟卷（8 套）', sub: 'Xiao8', url: '/politics/xiao8-1' },
         { label: '英语词汇 · 27 红宝书', sub: '6,531 词', url: '/vocab/' },
         { label: '考研知识库（高数 / 线代 / 概率 / 政治一页纸）', sub: '260 篇笔记', url: '/library/' },
         { label: '数据备份导出与桌面版', sub: 'JSON Backup', url: '/export/' },
