@@ -41,7 +41,7 @@ countdown.js      倒计时栏 + 外观切换 + 专注计时器 + ⌘K 命令面
 data.js           真题入口 + 年份清单 + 按年懒加载器
 dataYYYY.js       各年份真题题库
 metaYYYY.js       各年份元信息（试卷结构、分值、重点题）
-mockdata.js       61 套 2027 模拟卷题库（1,342 题）
+mockdata.js       80 套 2027 模拟卷题库（1,760 题）
 supp.js           数一/二/三补充真题对照表
 keymap.js         各年份重点题/补充真题完成态索引
 pdfs/             真题、补充真题与模拟卷 PDF（压缩版）

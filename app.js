@@ -41,7 +41,7 @@
   function ensureMockData() {
     if (typeof MOCK_PAPERS !== 'undefined') return Promise.resolve();
     if (mockDataPromise) return mockDataPromise;
-    mockDataPromise = loadScriptOnce('/mockdata.js').catch(err => {
+    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261207b').catch(err => {
       mockDataPromise = null;
       throw err;
     });
@@ -49,8 +49,14 @@
   }
   const needMockData = () => state.view === 'mock'
     || (state.view === 'wrong' && [...WRONG].some(k => isMockYear(Number(k.split('-')[0]))));
-  // 2021 年起题型改革：10 选择 + 6 填空 + 6 解答，共 22 题
-  const groupsFor = year => year >= 2021
+  const isAllChoiceMock = year => !!(typeof MOCK_PAPERS !== 'undefined' && MOCK_PAPERS[year] && MOCK_PAPERS[year].allChoice);
+  // 2021 年起题型改革：10 选择 + 6 填空 + 6 解答，共 22 题；部分模拟卷（如崔命卷六）将填空改成了选择（16 选择 + 6 解答）
+  const groupsFor = year => isAllChoiceMock(year)
+    ? [
+        { title: '一、选择题', from: 1, to: 16, meta: '16 题 · 每题 5 分 · 共 80 分（本题将填空改为选择）' },
+        { title: '二、解答题', from: 17, to: 22, meta: '6 题 · 共 70 分' }
+      ]
+    : year >= 2021
     ? [
         { title: '一、选择题', from: 1, to: 10, meta: '10 题 · 每题 5 分 · 共 50 分' },
         { title: '二、填空题', from: 11, to: 16, meta: '6 题 · 每题 5 分 · 共 30 分' },
@@ -65,11 +71,14 @@
   /* ── 成绩记录：题型分值、存储与统计 ── */
   // 2021 年改革前：选 8×4、填 6×4、解答 15—19 各 10 分、20—23 各 11 分
   // 2021 年起：选 10×5、填 6×5、解答 17 题 10 分、18—22 各 12 分
+  // 全选择模拟卷（崔命卷六）：选 16×5、解答 17—18 各 11 分、19—22 各 12 分
   const qKind = (year, n) => {
+    if (isAllChoiceMock(year)) return n <= 16 ? 'choice' : 'big';
     if (year >= 2021) return n <= 10 ? 'choice' : n <= 16 ? 'fill' : 'big';
     return n <= 8 ? 'choice' : n <= 14 ? 'fill' : 'big';
   };
   const qMax = (year, n) => {
+    if (isAllChoiceMock(year)) return n <= 16 ? 5 : n <= 18 ? 11 : 12;
     if (year >= 2021) return n <= 16 ? 5 : n === 17 ? 10 : 12;
     return n <= 14 ? 4 : n <= 19 ? 10 : 11;
   };
@@ -1072,15 +1081,15 @@
       </div>
       <div class="scblock">
         <div class="scblock-head">
-          <h4>选择 · 填空</h4>
-          <span class="scblock-meta">选择 ${c.choice.max} 分 · 填空 ${c.fill.max} 分 · 选填 ${c.sel.max} 分</span>
+          <h4>${fillQs.length ? '选择 · 填空' : '选择题'}</h4>
+          <span class="scblock-meta">${fillQs.length ? `选择 ${c.choice.max} 分 · 填空 ${c.fill.max} 分 · 选填 ${c.sel.max} 分` : `16 题 · 选择 ${c.choice.max} 分`}</span>
           <div class="scbtns">
             <button class="minibtn" type="button" data-score-all title="只把尚未标记的选填标为做对，已有记录保持不变">全选选填</button>
             <button class="minibtn" type="button" data-score-clear-sel>清空选填</button>
           </div>
         </div>
         <div class="qsgroup"><span class="qsgroup-lab">选择</span><div class="qsgrid">${choiceQs.map(chip).join('')}</div></div>
-        <div class="qsgroup"><span class="qsgroup-lab">填空</span><div class="qsgrid">${fillQs.map(chip).join('')}</div></div>
+        ${fillQs.length ? `<div class="qsgroup"><span class="qsgroup-lab">填空</span><div class="qsgrid">${fillQs.map(chip).join('')}</div></div>` : ''}
         <p class="scsum">做对 <b data-score-correct>${c.sel.correct}</b> / ${c.sel.count} 题（已标记 <b data-score-set="sel">${c.sel.set}</b> / ${c.sel.count}）· 选填 <b data-score-sum="sel">${fmtScore(c.sel.score)}</b> / ${c.sel.max}</p>
       </div>
       <div class="scblock">
@@ -2014,7 +2023,7 @@
       return `<div class="card empty">这套模拟卷还没整理好。<button class="btn" type="button" data-close-paper>← 返回模拟卷</button></div>`;
     }
     const c = computePaperScore(year, subject);
-    const groups = groupsFor(2027);
+    const groups = groupsFor(year);
     const selTimer = timerHTML(`${paperKey(year, subject)}|sel`, '选填（选择+填空）合计用时，按一个单位计', '选填');
     const bigTimer = timerHTML(`${paperKey(year, subject)}|big`, '解答题（大题）合计用时，按一个单位计', '大题');
     const allTimer = timerHTML(`${paperKey(year, subject)}|all`, '整套试卷计时：同一份卷同时只走一个计时器，总用时不会重复计', '整卷');

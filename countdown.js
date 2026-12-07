@@ -565,7 +565,7 @@
       { label: '数学一 · 历年真题', sub: '2010–2026', url: mathBase + '?view=m1' },
       { label: '数学二 · 历年真题', sub: '2010–2026', url: mathBase + '?view=m2' },
       { label: '数学三 · 历年真题', sub: '2010–2026', url: mathBase + '?view=m3' },
-      { label: '数学 · 61 套成套模拟卷', sub: '李林 / 张宇 / 崔命', url: mathBase + '?view=mock' },
+      { label: '数学 · 80 套成套模拟卷', sub: '李林 / 张宇 / 崔命', url: mathBase + '?view=mock' },
       { label: '数学 · 错题本', sub: 'Wrong Book', url: mathBase + '?view=wrong' },
       { label: '数学 · 重点题与补充真题', sub: 'Key & Supp', url: mathBase + '?view=key' },
       { label: '数学 · 成绩趋势统计', sub: 'Stats', url: mathBase + '?view=stats' }
