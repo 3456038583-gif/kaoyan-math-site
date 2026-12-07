@@ -5,6 +5,7 @@
   const appEl = document.getElementById('app');
   const yearsEl = document.getElementById('years');
   const yprogBtn = document.getElementById('yprogBtn');
+  const suppSubjDropEl = document.getElementById('suppSubjDrop');
   const mockbarEl = document.getElementById('mockbar');
   const modulesEl = document.getElementById('modules');
   const sheetEl = document.getElementById('pdfsheet');
@@ -1646,22 +1647,17 @@
   function mockHTML() {
     const subject = state.mockSubject;
     const rows = mockRows(subject);
-    const counts = mockCounts();
     const builtin = builtinPapers(subject).length;
-    const seg = [1, 2, 3].map(s =>
-      `<button class="segbtn" type="button" data-mock-subj="${s}" aria-pressed="${s === subject}">${SUBJ[s]}<span class="cnt">${counts[s] + builtinPapers(s).length}</span></button>`
-    ).join('');
     const bits = [];
     if (builtin) bits.push(`已收录 <b>${builtin}</b> 套整卷`);
     if (rows.length) bits.push(`自建 <b>${rows.length}</b> 套`);
     if (!bits.length) bits.push('还没有模拟卷');
     const header = `<header class="yearhero statshead">
       <div>
-        <p class="kicker">模拟卷</p>
-        <h2>我的模拟卷</h2>
-        <p class="meta">${SUBJ[subject]} · ${bits.join(' · ')} · 按 2021 年后的 150 分结构记录 · 成绩存在本机浏览器</p>
+        <p class="kicker">模拟卷 · ${SUBJ[subject]}</p>
+        <h2>${SUBJ[subject]} · 模拟卷</h2>
+        <p class="meta">${bits.join(' · ')} · 按 2021 年后的 150 分结构记录 · 成绩存在本机浏览器</p>
       </div>
-      <div class="segmented" role="group" aria-label="选择科目">${seg}</div>
     </header>`;
     const detail = rows.length ? `<section class="sumsec">
       <div class="sumsec-head"><span class="sumsec-title">模拟卷明细</span><span class="sumsec-avg">按添加时间倒序</span></div>
@@ -1989,11 +1985,70 @@
     };
   }
 
+  /* ── 吸顶左侧科目下拉选择器（补充真题 & 模拟卷共用）── */
+  function closeSubjDrops(except) {
+    document.querySelectorAll('.subjdrop').forEach(wrap => {
+      if (wrap === except) return;
+      const btn = wrap.querySelector('[data-subjdrop-toggle]');
+      const menu = wrap.querySelector('.subjdrop-menu');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (menu) menu.hidden = true;
+    });
+  }
+
+  function subjDropHTML(mode, activeSubj, items) {
+    const cur = items.find(it => it.subj === activeSubj) || items[0];
+    return `<button class="subjdrop-btn" type="button" data-subjdrop-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="切换科目，当前：${SUBJ[activeSubj]}">`
+      + `<span>${SUBJ[activeSubj]}</span>`
+      + (cur && cur.shortCnt ? `<span class="sd-cnt">${cur.shortCnt}</span>` : '')
+      + `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>`
+      + `</button>`
+      + `<div class="subjdrop-menu" role="listbox" aria-label="选择科目" hidden>`
+      + items.map(it =>
+          `<button class="subjdrop-item" type="button" role="option" data-${mode}-subj="${it.subj}" aria-selected="${it.subj === activeSubj}">`
+          + `<span>${SUBJ[it.subj]}</span>`
+          + `<span class="sd-meta"><span>${it.cnt}</span><span class="sd-chk">${it.subj === activeSubj ? '✓' : ''}</span></span>`
+          + `</button>`
+        ).join('')
+      + `</div>`;
+  }
+
+  function renderSuppSubjDrop() {
+    if (!suppSubjDropEl) return;
+    if (state.view !== 'supp') {
+      suppSubjDropEl.hidden = true;
+      suppSubjDropEl.innerHTML = '';
+      paintYearFade();
+      return;
+    }
+    const subj = state.suppSubject || 1;
+    const year = state.year;
+    const items = [1, 2, 3].map(k => {
+      const n = suppGroups(year, k).reduce((a, g) => a + g.nums.length, 0);
+      return { subj: k, cnt: `${n} 题`, shortCnt: `${n}题` };
+    });
+    suppSubjDropEl.hidden = false;
+    suppSubjDropEl.innerHTML = subjDropHTML('supp', subj, items);
+    paintYearFade();
+  }
+
   function renderMockBar() {
     if (!mockbarEl) return;
-    if (state.view !== 'mock' || !state.paper) {
+    if (state.view !== 'mock') {
       mockbarEl.hidden = true;
       mockbarEl.innerHTML = '';
+      return;
+    }
+    if (!state.paper) {
+      const counts = mockCounts();
+      const items = [1, 2, 3].map(s => {
+        const n = counts[s] + builtinPapers(s).length;
+        return { subj: s, cnt: `${n} 套`, shortCnt: `${n}套` };
+      });
+      const totalAll = [1, 2, 3].reduce((sum, s) => sum + builtinPapers(s).length, 0);
+      mockbarEl.hidden = false;
+      mockbarEl.innerHTML = `<div class="subjdrop" id="mockSubjDrop">${subjDropHTML('mock', state.mockSubject, items)}</div>`
+        + `<span class="mb-subj-note">点击左侧切换数一 / 数二 / 数三${totalAll ? ` · 全库共 ${totalAll} 套预测卷` : ''}</span>`;
       return;
     }
     const meta = mockPaperMeta(state.paper, state.mockSubject);
@@ -2677,19 +2732,13 @@
     // 本页列出的题目，右下角得分卡和年份条上的完成标记都按这一份算
     PAGE_ITEMS = suppPageItems(year, subj);
 
-    const seg = [1, 2, 3].map(k => {
-      const n = suppGroups(year, k).reduce((a, g) => a + g.nums.length, 0);
-      return `<button class="segbtn" type="button" data-supp-subj="${k}" aria-pressed="${k === subj}">${SUBJ[k].replace('数学', '数')}<span class="cnt">${n}</span></button>`;
-    }).join('');
-
     return `<header class="yearhero">
         <div>
-          <p class="kicker">补充真题 · ${year}</p>
+          <p class="kicker">补充真题 · ${SUBJ[subj]} · ${year}</p>
           <h2>${year} 年${name}补充真题</h2>
           <p class="meta">${froms.length ? `从${froms.join('、')}试卷中筛选的${name}可做题` : `${name}补充题整理中`} · 共 <b>${total}</b> 题</p>
         </div>
         <div class="pdfbtns">
-          <div class="segmented" role="group" aria-label="补充真题科目">${seg}</div>
           <button class="btn primary" type="button" data-pdf="${files.paper}" data-pdf-title="数学（${['', '一', '二', '三'][subj]}）补充真题做题本">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/><path d="M6 9h4M6 11.5h4"/></svg>做题本 PDF</button>
           <button class="btn" type="button" data-pdf="${files.sol}" data-pdf-title="数学（${['', '一', '二', '三'][subj]}）补充真题解析">解析 PDF</button>
@@ -3385,6 +3434,7 @@
     yearsEl.querySelectorAll('.year').forEach(b => {
       b.setAttribute('aria-current', String(Number(b.dataset.year) === state.year));
     });
+    renderSuppSubjDrop();
     renderYearProgress();
     renderMockBar();
     if (state.view === 'mock' && !state.paper) scheduleMockHydration();
@@ -4326,9 +4376,21 @@
     yprogBtn.addEventListener('click', () => setYprogOpen(!yprogOpen()));
   }
 
-  // 吸顶模拟卷导航条：返回模拟卷列表 / 切上下套
+  // 吸顶模拟卷导航条：切换科目 / 返回模拟卷列表 / 切上下套
   if (mockbarEl) {
     mockbarEl.addEventListener('click', e => {
+      const mockOpt = e.target.closest('[data-mock-subj]');
+      if (mockOpt) {
+        const s = Number(mockOpt.dataset.mockSubj);
+        closeSubjDrops();
+        if (s !== state.mockSubject) {
+          state.mockSubject = s;
+          state.mockSet = 'all';
+          render();
+          scrollTop();
+        }
+        return;
+      }
       if (e.target.closest('[data-close-paper]')) {
         closeMockPaper();
         return;
@@ -4341,6 +4403,44 @@
       }
     });
   }
+
+  // 吸顶补充真题科目下拉
+  if (suppSubjDropEl) {
+    suppSubjDropEl.addEventListener('click', e => {
+      const suppOpt = e.target.closest('[data-supp-subj]');
+      if (suppOpt) {
+        const s2 = Number(suppOpt.dataset.suppSubj);
+        closeSubjDrops();
+        if (s2 !== state.suppSubject) {
+          state.suppSubject = s2;
+          paintYearMarks();
+          render();
+          scrollTop();
+        }
+      }
+    });
+  }
+
+  // 全局下拉开关与外部点击 / Esc 收起
+  document.addEventListener('click', e => {
+    const toggle = e.target.closest('[data-subjdrop-toggle]');
+    if (toggle) {
+      const wrap = toggle.closest('.subjdrop');
+      const menu = wrap && wrap.querySelector('.subjdrop-menu');
+      if (!menu) return;
+      const open = menu.hidden;
+      closeSubjDrops(open ? wrap : null);
+      menu.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      return;
+    }
+    if (!e.target.closest('.subjdrop')) {
+      closeSubjDrops();
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeSubjDrops();
+  });
 
   // 浏览器后退 / 前进：在模拟卷单卷与模拟卷列表间无缝返回
   window.addEventListener('popstate', () => {

@@ -288,6 +288,125 @@ html[data-view="mock"] .yearbar { display: none; }
   gap: 10px;
   padding-bottom: 9px;
 }
+/* 补充真题 / 模拟卷吸顶左侧科目下拉选择器 */
+.subjdrop {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+.subjdrop[hidden] { display: none; }
+.yearbar .subjdrop::after {
+  content: "";
+  width: 1px;
+  height: 20px;
+  margin-left: 10px;
+  background: var(--line);
+}
+.subjdrop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px 0 13px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter .15s, box-shadow .15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.subjdrop-btn:hover { filter: brightness(1.07); }
+.subjdrop-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.subjdrop-btn .sd-cnt {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  opacity: .84;
+  font-variant-numeric: tabular-nums;
+}
+.subjdrop-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  transition: transform .18s ease;
+}
+.subjdrop-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.subjdrop-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: 164px;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .14);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.subjdrop-menu[hidden] { display: none; }
+.subjdrop-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .12s, color .12s;
+}
+.subjdrop-item:hover { background: var(--mask); }
+.subjdrop-item[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.subjdrop-item .sd-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.subjdrop-item[aria-selected="true"] .sd-meta { color: var(--accent); }
+.subjdrop-item .sd-chk {
+  width: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+.mb-subj-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .yearbar { gap: 7px; }
+  .yearbar .subjdrop::after { margin-left: 7px; }
+  .subjdrop-btn { height: 30px; padding: 0 9px 0 11px; font-size: 12px; }
+}
 .years {
   display: flex;
   gap: 4px;
@@ -2689,6 +2808,7 @@ html[data-loading="true"] #app::after {
         </div>
       </nav>
       <div class="yearbar" id="yearbar">
+        <div class="subjdrop" id="suppSubjDrop" hidden></div>
         <div class="years" id="years" aria-label="年份"></div>
         <button class="yprog-btn" type="button" id="yprogBtn" aria-expanded="false" aria-controls="yearprog" title="显示 / 隐藏「这卷做完没」与剩余年份">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
@@ -2743,6 +2863,6 @@ html[data-loading="true"] #app::after {
 <script src="supp.js"></script>
 <!-- 各年份重点题/补充真题的题目清单：年份条要显示全部 17 年的完成情况，不必为此载入 17 年题库 -->
 <script src="keymap.js"></script>
-<script src="app.js?v=20261207b"></script>
+<script src="app.js?v=20261207c"></script>
 </body>
 </html>
