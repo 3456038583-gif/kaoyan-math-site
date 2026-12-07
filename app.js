@@ -4731,11 +4731,14 @@
   showSyncBanner();
 })();
 
-/* 页脚 Star 计数：离线或接口失败时只显示「给个 Star」 */
+/* 页脚 Star 计数：按按钮链接的 GitHub 仓库动态拉取，离线或接口失败时只显示「给个 Star」 */
 (function () {
   const el = document.getElementById('starCount');
   if (!el || typeof fetch !== 'function') return;
-  fetch('https://api.github.com/repos/3456038583-gif/kaoyan-hub', {
+  const link = el.closest('a[href]');
+  const m = link && link.getAttribute('href').match(/^https:\/\/github\.com\/([^/]+\/[^/?#]+)/i);
+  const repo = el.dataset.repo || (m ? m[1] : '3456038583-gif/kaoyan-hub');
+  fetch('https://api.github.com/repos/' + repo, {
     headers: { Accept: 'application/vnd.github+json' }
   })
     .then(r => (r.ok ? r.json() : null))
