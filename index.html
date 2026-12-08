@@ -764,7 +764,7 @@ main { padding-top: 24px; }
 }
 
 /* 我的成绩：选填按题标记对错，大题逐题填分 */
-.scorecard { padding: 18px 20px 15px; scroll-margin-top: 132px; }
+.scorecard { padding: 18px 20px 15px; scroll-margin-top: 124px; }
 /* 整块收起：只留标题和当前得分，点右上角箭头展开 */
 .sc-tools { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
 .panel-toggle {
@@ -1135,7 +1135,7 @@ main { padding-top: 24px; }
   --ms-border: #d5dce3;
   --ms-dim-opacity: 0.36;
   --stack-rest-step: 6px;
-  --stack-fan-step: clamp(32px, 4.1vw, 54px);
+  --stack-fan-step: clamp(28px, 3.6vw, 48px);
   --stack-row-rest-step: 0px;
   --stack-row-expanded-step: 0px;
   position: relative;
@@ -1144,13 +1144,19 @@ main { padding-top: 24px; }
   margin: 0 auto;
   perspective: 1000px;
   isolation: isolate;
+  transition: height .32s cubic-bezier(.22, 1, .36, 1);
 }
 .mock-stack-directory.is-single .mock-stack-stage {
-  --stack-fan-step: clamp(46px, 6.2vw, 76px);
+  --stack-fan-step: clamp(44px, 5.8vw, 72px);
 }
 .mock-stack-stage.has-two-rows {
   --stack-row-rest-step: 14px;
   --stack-row-expanded-step: 118px;
+  height: calc(var(--ms-h) + var(--stack-row-rest-step) + 28px);
+}
+.mock-stack-stage.has-two-rows:hover,
+.mock-stack-stage.has-two-rows:focus-within,
+.mock-stack-stage.has-two-rows.is-vol-hover {
   height: calc(var(--ms-h) + var(--stack-row-expanded-step) + 24px);
 }
 .ms-card {
@@ -2520,7 +2526,7 @@ footer .mono { font-family: var(--mono); }
   .year .y-st { font-size: 9px; }
   .year.is-done .y-st { font-size: 9.5px; }
   .yprog-btn { height: 26px; padding: 0 8px 0 6px; font-size: 11px; }
-  .years {
+  .years.is-scroll {
     mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
   }
@@ -2549,9 +2555,10 @@ footer .mono { font-family: var(--mono); }
   .seal { grid-area: seal; }
   .masthead > div:nth-child(2) { grid-area: title; min-width: 0; }
   .masthead h1 { font-size: 25px; }
-  .headlinks { grid-area: links; margin-left: 0; gap: 6px; width: 100%; justify-content: flex-end; }
-  .ghlink, .hdlink, .dllink { padding: 7px 8px; }
-  .ghlink span, .hdlink span, .dllink span { display: none; }
+  .headlinks { grid-area: links; margin-left: 0; gap: 6px; width: 100%; justify-content: flex-start; flex-wrap: wrap; }
+  .ghlink, .hdlink, .dllink { padding: 6px 9px; font-size: 11px; }
+  .qhead { row-gap: 6px; }
+  .qhead .stars { margin-left: 0; }
   .footcta { flex-direction: column; align-items: stretch; }
   .ctbtn { justify-content: center; }
   .seal { width: 44px; height: 44px; font-size: 23px; }
@@ -2762,7 +2769,7 @@ html[data-loading="true"] #app::after {
   letter-spacing: .04em;
 }
 </style>
-<script src="/countdown.js?v=20261207b" defer></script>
+<script src="countdown.js?v=20261208a" defer></script>
 <script id="ky-theme-init">(function(){try{var t=localStorage.getItem('kaoyan.theme.v1'),f=localStorage.getItem('kaoyan.fontsize.v1'),r=document.documentElement;if(t&&t!=='classic'){r.setAttribute('data-style',t);r.setAttribute('data-theme',(t==='glass'||t==='sage'||t==='eink')?'light':'dark');}if(f&&f!=='md')r.setAttribute('data-fontsize',f);}catch(e){}})();</script>
 </head>
 <body>

@@ -202,7 +202,7 @@
     var lk = document.createElement('link');
     lk.id = 'ky-theme-css';
     lk.rel = 'stylesheet';
-    lk.href = '/theme.css?v=20261204a';
+    lk.href = '/theme.css?v=20261208a';
     (document.head || document.documentElement).appendChild(lk);
   }
 
@@ -214,7 +214,7 @@
   function injectStyle() {
     if (document.getElementById('cd-style')) return;
     var css = ''
-      + '.cd-bar{position:relative;z-index:60;background:var(--surface,#fffdf8);'
+      + '.cd-bar{position:relative;z-index:60;padding-top:env(safe-area-inset-top,0px);background:var(--surface,#fffdf8);'
       + 'border-bottom:1px solid var(--line,#e0dfd4);'
       + 'font-family:var(--sans,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);'
       + 'color:var(--muted,#6d746c);font-size:12.5px;line-height:1.5;'
@@ -592,8 +592,14 @@
       }
       bar.appendChild(tools);
     } else {
-      tools.style.cssText = 'position:fixed;top:12px;right:14px;z-index:90;';
-      document.body.appendChild(tools);
+      var cdIn = document.querySelector('.cd-bar .cd-in');
+      if (cdIn) {
+        tools.style.cssText = 'margin-left:auto;';
+        cdIn.appendChild(tools);
+      } else {
+        tools.style.cssText = 'position:fixed;top:12px;right:14px;z-index:90;';
+        document.body.appendChild(tools);
+      }
     }
 
     var themeBtn = document.getElementById('ky-theme-btn');
@@ -832,7 +838,7 @@
     if (!document.getElementById('ky-sync-js')) {
       var sc = document.createElement('script');
       sc.id = 'ky-sync-js';
-      sc.src = '/sync.js?v=20261203d';
+      sc.src = '/sync.js?v=20261208a';
       sc.defer = true;
       (document.body || document.documentElement).appendChild(sc);
     }

@@ -42,7 +42,7 @@
   function ensureMockData() {
     if (typeof MOCK_PAPERS !== 'undefined') return Promise.resolve();
     if (mockDataPromise) return mockDataPromise;
-    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261207b').catch(err => {
+    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261208a').catch(err => {
       mockDataPromise = null;
       throw err;
     });
@@ -4702,11 +4702,15 @@
 
   function syncToast(text) {
     const box = document.createElement('div');
+    if (typeof window.__kyToast === 'function') {
+      window.__kyToast(text, 7000);
+      return;
+    }
     box.setAttribute('role', 'status');
     box.style.cssText = [
       'position:fixed', 'left:50%', 'top:18px', 'transform:translateX(-50%)', 'z-index:9999',
       'max-width:min(92vw,560px)', 'padding:11px 16px', 'border-radius:12px',
-      'background:#1b211d', 'color:#fffdf8', 'font:13px/1.55 "Noto Sans SC",-apple-system,"PingFang SC",sans-serif',
+      'background:var(--ink,#1b211d)', 'color:var(--paper,#fffdf8)', 'font:13px/1.55 "Noto Sans SC",-apple-system,"PingFang SC",sans-serif',
       'box-shadow:0 10px 30px rgba(0,0,0,.22)'
     ].join(';');
     box.textContent = text;

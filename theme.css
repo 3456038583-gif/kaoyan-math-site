@@ -655,7 +655,8 @@ html, body { overflow-x: clip; }
 }
 @media (max-width: 720px) {
   .ky-tbtn .ky-lbl, .ky-tbtn kbd { display: none; }
-  .ky-tbtn { width: 26px; padding: 0; }
+  .ky-tbtn { width: 34px; height: 34px; padding: 0; }
+  .ky-tbtn svg { width: 15px; height: 15px; }
 }
 
 /* ── 10. 外观主题弹层 ───────────────────────────────────────────────────── */
@@ -665,6 +666,9 @@ html, body { overflow-x: clip; }
   right: 16px;
   z-index: 9990;
   width: 288px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
   padding: 14px;
   border-radius: 16px;
   border: 1px solid var(--line, #e0dfd4);
@@ -758,7 +762,8 @@ html, body { overflow-x: clip; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 9px;
+  min-height: 26px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--line, #e0dfd4);
   background: var(--paper, #f5f4ee);
@@ -782,6 +787,9 @@ html, body { overflow-x: clip; }
   transform: translateX(-50%);
   z-index: 9992;
   width: 276px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
   padding: 14px 16px;
   border-radius: 16px;
   border: 1px solid var(--line);
@@ -985,7 +993,7 @@ html, body { overflow-x: clip; }
 .ky-top {
   position: fixed;
   left: 18px;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   z-index: 35;
   width: 38px;
   height: 38px;
@@ -1007,13 +1015,13 @@ html, body { overflow-x: clip; }
 .ky-top.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
 .ky-top:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-2px); }
 @media (max-width: 640px) {
-  body.show-score .ky-top { bottom: 68px; }
+  body.show-score .ky-top { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* 全局轻量提示条（非阻塞 Toast） */
 .ky-gtoast {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 9998;
