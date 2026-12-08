@@ -7,6 +7,8 @@
   const yprogBtn = document.getElementById('yprogBtn');
   const suppSubjDropEl = document.getElementById('suppSubjDrop');
   const mockbarEl = document.getElementById('mockbar');
+  const timerFloatEl = document.getElementById('timerfloat');
+  const navwrapEl = document.querySelector('.navwrap');
   const modulesEl = document.getElementById('modules');
   const sheetEl = document.getElementById('pdfsheet');
   const frameEl = document.getElementById('pdfFrame');
@@ -914,23 +916,35 @@
     const box = appEl.querySelector('[data-scorefloat]');
     if (box) {
       const y = Number(box.dataset.year), s = Number(box.dataset.subject);
+      const scope = paperKey(y, s);
       const el = box.querySelector('[data-sf="time"]');
-      if (el) el.textContent = fmtClock(timerSum(`${y}-${s}`));
+      if (el) el.textContent = fmtClock(timerSum(scope));
       // 题型用时每秒跟着计时器走，不整卡重绘，避免打断点击/滚动
       for (const t of box.querySelectorAll('[data-sf-t]')) {
         t.textContent = fmtClock(floatTimeOf(y, s, t.dataset.sfT));
+      }
+      const sfBtn = box.querySelector('[data-sf-timer-toggle]');
+      if (sfBtn) {
+        const run = !!runningTimerInScope(scope);
+        sfBtn.classList.toggle('is-run', run);
+        sfBtn.textContent = run ? '❚❚' : '▶';
+        sfBtn.setAttribute('aria-pressed', String(run));
+        sfBtn.setAttribute('aria-label', run ? '暂停计时' : '开始计时');
+        sfBtn.setAttribute('title', run ? '暂停当前计时' : '开始/继续计时');
       }
     }
     for (const el of appEl.querySelectorAll('[data-mock-time]')) {
       const card = el.closest('[data-mockcard]');
       if (card) el.textContent = fmtClock(timerSum(`mock:${card.dataset.mockId}`));
     }
+    paintTimerFloat();
   }
   function startTimer(key) {
     const t = TIMERS[key] || (TIMERS[key] = { acc: 0, at: null });
     if (t.at) return;
     // 同一份卷同时只走一个计时器，否则整卷用时会把重叠的部分算两遍
     const scope = timerScope(key);
+    PINNED_TIMER[scope] = key;
     const stopped = [];
     for (const [k, o] of Object.entries(TIMERS)) {
       if (k !== key && timerScope(k) === scope && o.at) {
@@ -949,6 +963,7 @@
   function pauseTimer(key) {
     const t = TIMERS[key];
     if (!t || !t.at) return;
+    PINNED_TIMER[timerScope(key)] = key;
     t.acc += Date.now() - t.at;
     t.at = null;
     syncTimerPeers(key, false);
@@ -956,7 +971,13 @@
     paintTimers();
   }
   function resetTimer(key) {
-    const had = !!TIMERS[key];
+    const cur = TIMERS[key];
+    const elapsed = timerElapsed(cur);
+    // 已累计 ≥ 1 分钟时二次确认，避免做题途中误触把长耗时清零
+    if (elapsed >= 60000) {
+      if (!window.confirm(`确定要重置「${timerPartLabel(key)}」计时（${fmtClock(elapsed)}）为 00:00 吗？`)) return;
+    }
+    const had = !!cur;
     if (had) delete TIMERS[key];
     const peers = syncTimerPeers(key, false);
     if (!had && !peers) return;
@@ -967,9 +988,212 @@
     const t = TIMERS[key];
     if (t && t.at) pauseTimer(key); else startTimer(key);
   };
+
+  /* ── 随屏悬浮计时条：向下滚题时常驻吸顶栏正下方，可随时看耗时、暂停/继续、切换分段 ── */
+  const PINNED_TIMER = {};
+  const TIMER_FLOAT_MINI_KEY = 'kaoyanMath.timerFloatMini.v1';
+  let timerFloatSig = '';
+  let timerFloatRaf = 0;
+
+  function timerFloatMini() {
+    try { return localStorage.getItem(TIMER_FLOAT_MINI_KEY) === '1'; } catch (e) { return false; }
+  }
+  function setTimerFloatMini(mini) {
+    try { localStorage.setItem(TIMER_FLOAT_MINI_KEY, mini ? '1' : '0'); } catch (e) {}
+  }
+  function activePaperScope() {
+    if (typeof state === 'undefined') return null;
+    const subj = SUBJ_VIEW[state.view];
+    if (subj) return { scope: paperKey(state.year, subj), year: state.year, subject: subj };
+    if (state.view === 'mock' && state.paper) {
+      return { scope: paperKey(state.paper, state.mockSubject), year: state.paper, subject: state.mockSubject };
+    }
+    return null;
+  }
+  function runningTimerInScope(scope) {
+    for (const [k, t] of Object.entries(TIMERS)) {
+      if (timerScope(k) === scope && t && t.at) return k;
+    }
+    return null;
+  }
+  function timerPartLabel(key) {
+    const part = String(key || '').split('|')[1] || '';
+    if (part === 'all') return '整卷';
+    if (part === 'sel') return '选填';
+    if (part === 'big') return '大题';
+    if (/^\d+$/.test(part)) return `第${part}题`;
+    return '计时';
+  }
+  function timerZoomLabelByKey(key) {
+    const part = String(key || '').split('|')[1] || '';
+    if (part === 'all') return '整套试卷 · 合计用时';
+    if (part === 'sel') return '选择题 + 填空题 · 合计用时';
+    if (part === 'big') return '解答题 · 合计用时';
+    if (/^\d+$/.test(part)) return `第 ${part} 题用时`;
+    return '本题用时';
+  }
+  function sectionTimerKeyForScroll(scope) {
+    const navBottom = navwrapEl ? navwrapEl.getBoundingClientRect().bottom : 0;
+    const groups = appEl.querySelectorAll('.qgroup');
+    let lastBig = false;
+    for (const g of groups) {
+      const head = g.querySelector('.qgroup-head');
+      if (!head) continue;
+      const t = head.querySelector('[data-timer]');
+      if (!t) continue;
+      if (head.getBoundingClientRect().top <= navBottom + 120) {
+        lastBig = String(t.dataset.timer || '').endsWith('|big');
+      }
+    }
+    return `${scope}|${lastBig ? 'big' : 'sel'}`;
+  }
+  function resolveFloatTimerKey(scope) {
+    if (PINNED_TIMER[scope]) return PINNED_TIMER[scope];
+    const running = runningTimerInScope(scope);
+    if (running) return running;
+    const secKey = sectionTimerKeyForScroll(scope);
+    if (timerElapsed(TIMERS[secKey]) > 0) return secKey;
+    for (const part of ['sel', 'big', 'all']) {
+      const k = `${scope}|${part}`;
+      if (timerElapsed(TIMERS[k]) > 0) return k;
+    }
+    for (const [k, t] of Object.entries(TIMERS)) {
+      if (timerScope(k) === scope && timerElapsed(t) > 0) return k;
+    }
+    return secKey;
+  }
+  function isInlineTimerVisible(key, navBottom) {
+    const list = appEl.querySelectorAll('[data-timer]');
+    for (const el of list) {
+      if (el.dataset.timer !== key) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.top >= navBottom - 4 && r.bottom <= window.innerHeight + 4) return true;
+    }
+    return false;
+  }
+  function shouldShowTimerFloat(scope, runningKey) {
+    const navBottom = navwrapEl ? navwrapEl.getBoundingClientRect().bottom : 0;
+    const firstHead = appEl.querySelector('.qgroup-head');
+    const anchor = firstHead || appEl.querySelector('.yearhero');
+    const scrolledPastHead = anchor ? (anchor.getBoundingClientRect().bottom <= navBottom + 4) : (window.scrollY > 260);
+    if (scrolledPastHead) return true;
+    if (runningKey && !isInlineTimerVisible(runningKey, navBottom)) return true;
+    return false;
+  }
+  function paintTimerFloat(force) {
+    if (!timerFloatEl) return;
+    const ctx = activePaperScope();
+    if (!ctx) {
+      if (!timerFloatEl.hidden) {
+        timerFloatEl.classList.remove('is-show');
+        timerFloatEl.hidden = true;
+        timerFloatSig = '';
+      }
+      return;
+    }
+    const { scope } = ctx;
+    const runningKey = runningTimerInScope(scope);
+    const show = shouldShowTimerFloat(scope, runningKey);
+    if (!show) {
+      if (timerFloatEl.classList.contains('is-show') || !timerFloatEl.hidden) {
+        timerFloatEl.classList.remove('is-show');
+        timerFloatEl.hidden = true;
+        timerFloatSig = '';
+      }
+      return;
+    }
+    const activeKey = resolveFloatTimerKey(scope);
+    const mini = timerFloatMini();
+    const part = activeKey.split('|')[1] || '';
+    const isSingleQ = /^\d+$/.test(part);
+    const activeT = TIMERS[activeKey];
+    const activeRun = !!(activeT && activeT.at);
+    const activeMs = timerElapsed(activeT);
+    const totalMs = timerSum(scope);
+    const showSum = totalMs > 0 && Math.abs(totalMs - activeMs) >= 1000;
+    const sig = `${scope}|${activeKey}|${runningKey || ''}|${mini ? 1 : 0}`;
+
+    if (force || sig !== timerFloatSig || timerFloatEl.hidden) {
+      timerFloatSig = sig;
+      const tabs = [
+        { key: `${scope}|all`, label: '整卷' },
+        { key: `${scope}|sel`, label: '选填' },
+        { key: `${scope}|big`, label: '大题' }
+      ];
+      if (isSingleQ) tabs.push({ key: activeKey, label: timerPartLabel(activeKey) });
+      else if (runningKey && /^\d+$/.test(runningKey.split('|')[1] || '')) {
+        tabs.push({ key: runningKey, label: timerPartLabel(runningKey) });
+      }
+      const tabsHTML = tabs.map(tb => {
+        const on = tb.key === activeKey;
+        const live = tb.key === runningKey;
+        return `<button class="tf-tab${on ? ' is-on' : ''}${live ? ' is-live' : ''}" type="button" data-tf-pick="${attr(tb.key)}" aria-pressed="${on}" title="切换到${esc(tb.label)}计时">${esc(tb.label)}</button>`;
+      }).join('');
+      const toggleText = activeRun ? '暂停' : (activeMs > 0 ? '继续' : '开始');
+      const foldLabel = mini ? '展开随屏计时条' : '收起为精简计时胶囊';
+
+      timerFloatEl.hidden = false;
+      timerFloatEl.dataset.tfKey = activeKey;
+      timerFloatEl.dataset.tfScope = scope;
+      timerFloatEl.classList.toggle('is-mini', mini);
+      timerFloatEl.classList.toggle('is-run', activeRun);
+      timerFloatEl.innerHTML =
+        `<div class="tf-tabs" role="group" aria-label="切换计时分段">${tabsHTML}</div>` +
+        `<span class="tf-clock">` +
+          `<span class="tf-dot" aria-hidden="true"></span>` +
+          `<span class="tf-minilab">${esc(timerPartLabel(activeKey))}</span>` +
+          `<span class="tf-time" data-tf-zoom title="点一下全屏放大计时">${fmtClock(activeMs)}</span>` +
+          `<span class="tf-sum" data-tf-sum-zoom title="本卷各计时项合计（点一下放大）"${showSum ? '' : ' hidden'}>总 ${fmtClock(totalMs)}</span>` +
+        `</span>` +
+        `<div class="tf-ops">` +
+          `<button class="tf-toggle" type="button" data-tf-toggle aria-pressed="${activeRun}" aria-label="${activeRun ? '暂停计时' : '开始计时'}" title="${activeRun ? '暂停计时' : '开始/继续计时'}">` +
+            `<span class="tf-tico" aria-hidden="true">${activeRun ? '❚❚' : '▶'}</span><span class="tf-tlab">${toggleText}</span>` +
+          `</button>` +
+          `<button class="tf-iconbtn tf-reset" type="button" data-tf-reset aria-label="重置计时" title="重置当前计时为 00:00"${activeMs === 0 ? ' disabled' : ''}>↺</button>` +
+          `<button class="tf-iconbtn tf-fold" type="button" data-tf-fold aria-expanded="${!mini}" aria-label="${foldLabel}" title="${foldLabel}">` +
+            `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 7.6 6 4.1 9.5 7.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+          `</button>` +
+        `</div>`;
+      // 下一帧加上 is-show，触发平滑滑入过渡
+      requestAnimationFrame(() => {
+        if (!timerFloatEl.hidden) timerFloatEl.classList.add('is-show');
+      });
+      return;
+    }
+
+    // 结构未变：仅原地刷新时间数字、按钮状态与总计，避免每秒重绘打断点击/悬停
+    timerFloatEl.classList.toggle('is-run', activeRun);
+    const timeEl = timerFloatEl.querySelector('.tf-time');
+    if (timeEl) timeEl.textContent = fmtClock(activeMs);
+    const sumEl = timerFloatEl.querySelector('.tf-sum');
+    if (sumEl) {
+      sumEl.hidden = !showSum;
+      if (showSum) sumEl.textContent = `总 ${fmtClock(totalMs)}`;
+    }
+    const togBtn = timerFloatEl.querySelector('[data-tf-toggle]');
+    if (togBtn) {
+      const toggleText = activeRun ? '暂停' : (activeMs > 0 ? '继续' : '开始');
+      togBtn.setAttribute('aria-pressed', String(activeRun));
+      togBtn.setAttribute('aria-label', activeRun ? '暂停计时' : '开始计时');
+      const ico = togBtn.querySelector('.tf-tico');
+      const lab = togBtn.querySelector('.tf-tlab');
+      if (ico) ico.textContent = activeRun ? '❚❚' : '▶';
+      if (lab) lab.textContent = toggleText;
+    }
+    const rstBtn = timerFloatEl.querySelector('[data-tf-reset]');
+    if (rstBtn) rstBtn.disabled = activeMs === 0;
+  }
+  function scheduleTimerFloatSync() {
+    if (timerFloatRaf) return;
+    timerFloatRaf = requestAnimationFrame(() => {
+      timerFloatRaf = 0;
+      paintTimerFloat();
+    });
+  }
+  window.addEventListener('scroll', scheduleTimerFloatSync, { passive: true });
   setInterval(() => {
     if (!Object.values(TIMERS).some(t => t && t.at)) return;
-    if (!appEl.querySelector('[data-timer], [data-scorefloat], [data-mock-time]')) return;
+    if (!appEl.querySelector('[data-timer], [data-scorefloat], [data-mock-time]') && (!timerFloatEl || timerFloatEl.hidden)) return;
     paintTimers();
   }, 1000);
   // 运行中每 5 秒落一次心跳，切后台或关闭前立即保存，刷新后不丢秒
@@ -984,6 +1208,7 @@
   // 浮卡里「未完成」显示几个题号跟窗口宽度有关，转屏或改窗口大小后重算
   let floatResizeTimer = 0;
   window.addEventListener('resize', () => {
+    scheduleTimerFloatSync();
     clearTimeout(floatResizeTimer);
     floatResizeTimer = setTimeout(() => {
       const box = appEl.querySelector('[data-scorefloat]');
@@ -1191,12 +1416,14 @@
     const row = (label, key, val, max, kind) =>
       `<div class="sf-line sf-sc"><span>${label}</span><b data-sf="${key}">${fmtScore(val)}</b><i>/ ${max}</i>` +
       `<em class="sf-t"${kind ? ` data-sf-t="${kind}"` : ''}>${kind ? fmtClock(floatTimeOf(year, subject, kind)) : ''}</em></div>`;
+    const scope = paperKey(year, subject);
+    const sfRun = !!runningTimerInScope(scope);
     return `<div class="sf-top"><span>本卷得分</span><b data-sf="total">${fmtScore(c.total.score)}</b><i>/ ${c.total.max}</i></div>` +
       row('选择题', 'choice', c.choice.score, c.choice.max) +
       (c.fill.max > 0 ? row('填空题', 'fill', c.fill.score, c.fill.max) : '') +
       row('选填', 'sel', c.sel.score, c.sel.max, 'sel') +
       row('大题', 'big', c.big.score, c.big.max, 'big') +
-      `<div class="sf-line sf-sc"><span>用时</span><b data-sf="time">${fmtClock(timerSum(paperKey(year, subject)))}</b><em class="sf-t"></em></div>` +
+      `<div class="sf-line sf-sc"><span>用时</span><b data-sf="time">${fmtClock(timerSum(scope))}</b><em class="sf-t"><button class="sf-tbtn${sfRun ? ' is-run' : ''}" type="button" data-sf-timer-toggle aria-pressed="${sfRun}" aria-label="${sfRun ? '暂停计时' : '开始计时'}" title="${sfRun ? '暂停当前计时' : '开始/继续计时'}">${sfRun ? '❚❚' : '▶'}</button></em></div>` +
       `<div class="sf-done"><span>已完成</span><b data-sf="done">${done}</b><i>/ ${c.total.count} 题</i>${miss.length ? '' : '<em class="sf-tick">✓</em>'}</div>` +
       (miss.length
         ? `<div class="sf-miss"><span class="sf-mlabel">未完成</span>${shown.map(n => `<a data-sf-jump="${n}" title="跳到第 ${n} 题">${n}</a>`).join('')}${miss.length > limit ? `<em class="sf-more">+${miss.length - limit}</em>` : ''}</div>`
@@ -3476,6 +3703,9 @@
     renderSuppSubjDrop();
     renderYearProgress();
     renderMockBar();
+    paintTimers();
+    paintTimerFloat(true);
+    requestAnimationFrame(() => paintTimerFloat(true));
     if (state.view === 'mock' && !state.paper) scheduleMockHydration();
   }
 
@@ -3886,6 +4116,17 @@
     if (timerZoom) {
       const box = timerZoom.closest('[data-timer]');
       if (box) openZoom(box.dataset.timer, zoomLabelOf(box));
+      return;
+    }
+
+    const sfTimerBtn = e.target.closest('[data-sf-timer-toggle]');
+    if (sfTimerBtn) {
+      const fb = sfTimerBtn.closest('[data-scorefloat]');
+      if (fb) {
+        const scope = paperKey(Number(fb.dataset.year), Number(fb.dataset.subject));
+        const target = runningTimerInScope(scope) || resolveFloatTimerKey(scope);
+        if (target) toggleTimer(target);
+      }
       return;
     }
 
@@ -4466,6 +4707,41 @@
         const y = Number(openBtn.dataset.openPaper);
         const s = Number(openBtn.dataset.paperSubj) || (MOCK_PAPERS[y] || {}).subject || state.mockSubject;
         openMockPaper(y, s);
+      }
+    });
+  }
+
+  // 随屏悬浮计时条：切分段 / 暂停继续 / 重置 / 放大 / 收起
+  if (timerFloatEl) {
+    timerFloatEl.addEventListener('click', e => {
+      const ctx = activePaperScope();
+      if (!ctx) return;
+      const pickBtn = e.target.closest('[data-tf-pick]');
+      if (pickBtn) {
+        PINNED_TIMER[ctx.scope] = pickBtn.dataset.tfPick;
+        paintTimerFloat(true);
+        return;
+      }
+      const key = timerFloatEl.dataset.tfKey || resolveFloatTimerKey(ctx.scope);
+      if (e.target.closest('[data-tf-toggle]')) {
+        toggleTimer(key);
+        return;
+      }
+      if (e.target.closest('[data-tf-reset]')) {
+        resetTimer(key);
+        return;
+      }
+      if (e.target.closest('[data-tf-zoom]')) {
+        openZoom(key, timerZoomLabelByKey(key));
+        return;
+      }
+      if (e.target.closest('[data-tf-sum-zoom]')) {
+        openZoom(`sum:${ctx.scope}`, `${paperLabel(ctx.year, ctx.subject)} · 本卷总用时`);
+        return;
+      }
+      if (e.target.closest('[data-tf-fold]')) {
+        setTimerFloatMini(!timerFloatMini());
+        paintTimerFloat(true);
       }
     });
   }

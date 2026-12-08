@@ -15,7 +15,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
-<link rel="stylesheet" href="theme.css?v=20261204a">
+<link rel="stylesheet" href="theme.css?v=20261208b">
 <style>
 /* 版式：试卷/答案页。五个板块切换时整页强调色随之改变。 */
 :root {
@@ -1732,12 +1732,11 @@ main { padding-top: 24px; }
 
 /* 计时器：卷头整卷、选填组头、大题组头/题头、模拟卷四处共用 */
 .qtimer {
-
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  gap: 3px;
   align-self: center;
-  padding: 1px 2px 1px 7px;
+  padding: 2px 3px 2px 8px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--mask);
@@ -1751,7 +1750,7 @@ main { padding-top: 24px; }
 .qgroup-head .qtimer .qtimer-time { font-size: 11.5px; }
 .qtimer.is-run { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .qtimer-lab { font-family: var(--sans); font-size: 10px; color: var(--muted); margin-right: 2px; }
-.qtimer-time { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.qtimer-time { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; margin-right: 1px; }
 .qtimer.is-run .qtimer-time { font-weight: 600; }
 .qtimer-btn {
   width: 20px;
@@ -1813,10 +1812,220 @@ body.tzoom-open { overflow: hidden; }
   .tzoom-lab { font-size: 11.5px; }
 }
 @media (max-width: 640px) {
-  .qtimer { padding-left: 5px; gap: 0; font-size: 10.5px; }
+  .qtimer { padding-left: 6px; gap: 2px; font-size: 10.5px; }
   .qtimer-time { min-width: 34px; }
   .qtimer-btn { width: 18px; height: 18px; }
   .qtimer-lab { font-size: 9.5px; }
+}
+
+/* ── 做题随屏悬浮计时条：锚定在吸顶导航正下方，滚动时零抖动且随时可看/暂停/切分段 ── */
+@keyframes tfPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.86); }
+}
+.timerfloat {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px);
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 16px);
+  padding: 4px 7px 4px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 10px 26px -12px rgba(15, 23, 42, .26), 0 2px 6px rgba(15, 23, 42, .08);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease, border-color .15s ease, background .15s ease;
+}
+.timerfloat[hidden] { display: none; }
+.timerfloat.is-show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+.timerfloat.is-run { border-color: var(--accent); }
+.tf-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--mask);
+}
+.tf-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 8px;
+  line-height: 1.1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.tf-tab:hover { color: var(--ink); }
+.tf-tab.is-on {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .09);
+}
+.tf-tab.is-live::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: tfPulse 1.6s ease-in-out infinite;
+}
+.tf-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 3px;
+}
+.tf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  flex: 0 0 auto;
+  transition: background .15s, box-shadow .15s;
+}
+.timerfloat.is-run .tf-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  animation: tfPulse 1.6s ease-in-out infinite;
+}
+.tf-minilab {
+  display: none;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.tf-time {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .01em;
+  min-width: 44px;
+  cursor: zoom-in;
+}
+.timerfloat.is-run .tf-time { color: var(--accent); }
+.tf-sum {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  cursor: zoom-in;
+}
+.tf-sum[hidden] { display: none; }
+.tf-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tf-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: filter .15s, background .15s, color .15s, border-color .15s;
+}
+.tf-toggle:hover { filter: brightness(1.06); }
+.tf-tico { font-family: var(--mono); font-size: 10px; line-height: 1; }
+.timerfloat.is-run .tf-toggle {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.timerfloat.is-run .tf-toggle:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+  filter: none;
+}
+.tf-iconbtn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.tf-iconbtn:hover:not(:disabled) {
+  background: var(--mask);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.tf-iconbtn:disabled { opacity: .35; cursor: default; }
+.tf-fold svg { display: block; transition: transform .2s ease; }
+
+/* 精简胶囊态：只保留当前分段名、时间与暂停/继续开关，占屏极小 */
+.timerfloat.is-mini { gap: 6px; padding: 4px 6px 4px 10px; }
+.timerfloat.is-mini .tf-tabs,
+.timerfloat.is-mini .tf-sum,
+.timerfloat.is-mini .tf-reset,
+.timerfloat.is-mini .tf-tlab { display: none; }
+.timerfloat.is-mini .tf-minilab { display: inline; }
+.timerfloat.is-mini .tf-toggle { width: 26px; padding: 0; }
+.timerfloat.is-mini .tf-fold svg { transform: rotate(180deg); }
+
+@media (max-width: 720px) {
+  .tf-sum { display: none; }
+}
+@media (max-width: 640px) {
+  .timerfloat { top: calc(100% + 6px); gap: 5px; padding: 4px 6px; }
+  .tf-tab { padding: 4px 6px; font-size: 11px; }
+  .tf-time { font-size: 13px; min-width: 40px; }
+  .tf-tlab { display: none; }
+  .tf-toggle { min-width: 28px; height: 24px; padding: 0 8px; }
+  .timerfloat.is-mini .tf-toggle { width: 24px; min-width: 24px; padding: 0; }
+  .tf-iconbtn { width: 24px; height: 24px; font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-tab.is-live::after,
+  .timerfloat.is-run .tf-dot { animation: none; }
 }
 
 /* 题目卡 */
@@ -1827,7 +2036,7 @@ body.tzoom-open { overflow: hidden; }
   padding: 16px 18px 14px;
   margin-bottom: 10px;
   box-shadow: var(--shadow);
-  scroll-margin-top: 120px;
+  scroll-margin-top: 152px;
   position: relative;
 }
 .qcard.is-key { border-left: 3px solid var(--hard); }
@@ -2035,6 +2244,25 @@ body.tzoom-open { overflow: hidden; }
   font-variant-numeric: tabular-nums;
   letter-spacing: -.01em;
 }
+.sf-tbtn {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--mask);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.sf-tbtn:hover { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+.sf-tbtn.is-run { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .sf-bar { height: 4px; margin-top: 1px; border-radius: 2px; background: var(--mask); overflow: hidden; }
 .sf-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .3s ease; }
 .sf-done {
@@ -2595,7 +2823,7 @@ footer .mono { font-family: var(--mono); }
   .mock-footbar .mf-steps .btn { flex: 1; }
 }
 @media print {
-  .navwrap, .pdfbtns, .filters, .ansbtn, .minilink, .headlinks, .qscore, .qjudge, .qjumpbar, .paper-tools, .qnote-box, .qnote-btn, .qcopy, .qcopyfig, .scorefloat, .qtimer, .qvlink, .vlink, .mockbar, .mock-footbar, footer { display: none !important; }
+  .navwrap, .pdfbtns, .filters, .ansbtn, .minilink, .headlinks, .qscore, .qjudge, .qjumpbar, .paper-tools, .qnote-box, .qnote-btn, .qcopy, .qcopyfig, .scorefloat, .timerfloat, .qtimer, .qvlink, .vlink, .mockbar, .mock-footbar, footer { display: none !important; }
   body { padding: 0; background: #fff; }
   .qcard, .card { box-shadow: none; break-inside: avoid; }
   .ansbox { display: block !important; }
@@ -2826,6 +3054,8 @@ html[data-loading="true"] #app::after {
       <div class="yearprog" id="yearprog" aria-live="polite" hidden></div>
       <!-- 进入具体模拟卷时显示的吸顶返回条：随时可退回模拟卷列表或切换上下套 -->
       <div class="mockbar" id="mockbar" aria-label="模拟卷导航" hidden></div>
+      <!-- 做题向下滚动时随屏悬浮的计时胶囊：随时查看耗时、切换整卷/选填/大题、暂停/继续/重置 -->
+      <div class="timerfloat" id="timerfloat" aria-label="随屏计时器" hidden></div>
     </div>
   </div>
 
@@ -2870,6 +3100,6 @@ html[data-loading="true"] #app::after {
 <script src="supp.js"></script>
 <!-- 各年份重点题/补充真题的题目清单：年份条要显示全部 17 年的完成情况，不必为此载入 17 年题库 -->
 <script src="keymap.js"></script>
-<script src="app.js?v=20261207c"></script>
+<script src="app.js?v=20261208b"></script>
 </body>
 </html>

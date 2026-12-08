@@ -176,9 +176,19 @@ html, body { overflow-x: clip; }
 }
 :root[data-style="eink"] .ky-sync-dot,
 :root[data-style="eink"] .ky-sync-dot.syncing,
-:root[data-style="eink"] .ky-sync-dot.err {
+:root[data-style="eink"] .ky-sync-dot.err,
+:root[data-style="eink"] .timerfloat.is-run .tf-dot,
+:root[data-style="eink"] .tf-tab.is-live::after {
   background: #111111 !important;
   animation: none !important;
+}
+:root[data-style="eink"] .timerfloat {
+  box-shadow: none !important;
+  border-color: #262626 !important;
+}
+:root[data-style="eink"] .timerfloat.is-run {
+  border-width: 1.5px !important;
+  border-color: #111111 !important;
 }
 :root[data-style="eink"] .vs-ans button {
   background: #ffffff !important;
@@ -527,6 +537,7 @@ html, body { overflow-x: clip; }
 /* Liquid Glass 浮层/弹窗/移动抽屉：高不透明度毛玻璃，防止底层文字透字 */
 :root[data-style="glass"] .scorebar,
 :root[data-style="glass"] .scorefloat,
+:root[data-style="glass"] .timerfloat,
 :root[data-style="glass"] .stat-panel,
 :root[data-style="glass"] .pdfpanel,
 :root[data-style="glass"] .tzoom-card,
@@ -545,6 +556,7 @@ html, body { overflow-x: clip; }
 }
 :root[data-style="glass-dark"] .scorebar,
 :root[data-style="glass-dark"] .scorefloat,
+:root[data-style="glass-dark"] .timerfloat,
 :root[data-style="glass-dark"] .stat-panel,
 :root[data-style="glass-dark"] .pdfpanel,
 :root[data-style="glass-dark"] .tzoom-card,
