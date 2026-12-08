@@ -182,7 +182,8 @@ html, body { overflow-x: clip; }
   background: #111111 !important;
   animation: none !important;
 }
-:root[data-style="eink"] .timerfloat {
+:root[data-style="eink"] .timerfloat,
+:root[data-style="eink"] .qscale-pop {
   box-shadow: none !important;
   border-color: #262626 !important;
 }
@@ -538,6 +539,7 @@ html, body { overflow-x: clip; }
 :root[data-style="glass"] .scorebar,
 :root[data-style="glass"] .scorefloat,
 :root[data-style="glass"] .timerfloat,
+:root[data-style="glass"] .qscale-pop,
 :root[data-style="glass"] .stat-panel,
 :root[data-style="glass"] .pdfpanel,
 :root[data-style="glass"] .tzoom-card,
@@ -557,6 +559,7 @@ html, body { overflow-x: clip; }
 :root[data-style="glass-dark"] .scorebar,
 :root[data-style="glass-dark"] .scorefloat,
 :root[data-style="glass-dark"] .timerfloat,
+:root[data-style="glass-dark"] .qscale-pop,
 :root[data-style="glass-dark"] .stat-panel,
 :root[data-style="glass-dark"] .pdfpanel,
 :root[data-style="glass-dark"] .tzoom-card,

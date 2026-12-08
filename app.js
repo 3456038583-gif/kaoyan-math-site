@@ -996,7 +996,12 @@
   let timerFloatRaf = 0;
 
   function timerFloatMini() {
-    try { return localStorage.getItem(TIMER_FLOAT_MINI_KEY) === '1'; } catch (e) { return false; }
+    try {
+      const v = localStorage.getItem(TIMER_FLOAT_MINI_KEY);
+      if (v === '1') return true;
+      if (v === '0') return false;
+    } catch (e) {}
+    return window.innerWidth <= 640;
   }
   function setTimerFloatMini(mini) {
     try { localStorage.setItem(TIMER_FLOAT_MINI_KEY, mini ? '1' : '0'); } catch (e) {}
@@ -1080,6 +1085,20 @@
     if (runningKey && !isInlineTimerVisible(runningKey, navBottom)) return true;
     return false;
   }
+  function syncTimerFloatOffset() {
+    if (!timerFloatEl) return;
+    const sf = appEl.querySelector('[data-scorefloat]');
+    const mobile = window.innerWidth <= 640;
+    const gap = mobile ? 8 : 10;
+    const baseBottom = mobile ? 8 : 18;
+    if (sf && sf.offsetHeight > 0) {
+      const rect = sf.getBoundingClientRect();
+      const dist = Math.max(baseBottom, Math.round(window.innerHeight - rect.top + gap));
+      timerFloatEl.style.setProperty('--tf-bottom', `${dist}px`);
+    } else {
+      timerFloatEl.style.setProperty('--tf-bottom', `${baseBottom}px`);
+    }
+  }
   function paintTimerFloat(force) {
     if (!timerFloatEl) return;
     const ctx = activePaperScope();
@@ -1102,6 +1121,7 @@
       }
       return;
     }
+    syncTimerFloatOffset();
     const activeKey = resolveFloatTimerKey(scope);
     const mini = timerFloatMini();
     const part = activeKey.split('|')[1] || '';
@@ -1130,7 +1150,7 @@
         return `<button class="tf-tab${on ? ' is-on' : ''}${live ? ' is-live' : ''}" type="button" data-tf-pick="${attr(tb.key)}" aria-pressed="${on}" title="切换到${esc(tb.label)}计时">${esc(tb.label)}</button>`;
       }).join('');
       const toggleText = activeRun ? '暂停' : (activeMs > 0 ? '继续' : '开始');
-      const foldLabel = mini ? '展开随屏计时条' : '收起为精简计时胶囊';
+      const foldLabel = mini ? '展开计时卡片' : '收起为精简计时胶囊';
 
       timerFloatEl.hidden = false;
       timerFloatEl.dataset.tfKey = activeKey;
@@ -1138,24 +1158,27 @@
       timerFloatEl.classList.toggle('is-mini', mini);
       timerFloatEl.classList.toggle('is-run', activeRun);
       timerFloatEl.innerHTML =
-        `<div class="tf-tabs" role="group" aria-label="切换计时分段">${tabsHTML}</div>` +
-        `<span class="tf-clock">` +
+        `<div class="tf-head">` +
+          `<div class="tf-tabs" role="group" aria-label="切换计时分段">${tabsHTML}</div>` +
+          `<button class="tf-iconbtn tf-fold" type="button" data-tf-fold aria-expanded="${!mini}" aria-label="${foldLabel}" title="${foldLabel}">` +
+            `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 4.4 6 7.9 9.5 4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+          `</button>` +
+        `</div>` +
+        `<div class="tf-clock">` +
           `<span class="tf-dot" aria-hidden="true"></span>` +
           `<span class="tf-minilab">${esc(timerPartLabel(activeKey))}</span>` +
           `<span class="tf-time" data-tf-zoom title="点一下全屏放大计时">${fmtClock(activeMs)}</span>` +
           `<span class="tf-sum" data-tf-sum-zoom title="本卷各计时项合计（点一下放大）"${showSum ? '' : ' hidden'}>总 ${fmtClock(totalMs)}</span>` +
-        `</span>` +
+        `</div>` +
         `<div class="tf-ops">` +
           `<button class="tf-toggle" type="button" data-tf-toggle aria-pressed="${activeRun}" aria-label="${activeRun ? '暂停计时' : '开始计时'}" title="${activeRun ? '暂停计时' : '开始/继续计时'}">` +
             `<span class="tf-tico" aria-hidden="true">${activeRun ? '❚❚' : '▶'}</span><span class="tf-tlab">${toggleText}</span>` +
           `</button>` +
           `<button class="tf-iconbtn tf-reset" type="button" data-tf-reset aria-label="重置计时" title="重置当前计时为 00:00"${activeMs === 0 ? ' disabled' : ''}>↺</button>` +
-          `<button class="tf-iconbtn tf-fold" type="button" data-tf-fold aria-expanded="${!mini}" aria-label="${foldLabel}" title="${foldLabel}">` +
-            `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 7.6 6 4.1 9.5 7.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
-          `</button>` +
         `</div>`;
-      // 下一帧加上 is-show，触发平滑滑入过渡
+      // 下一帧加上 is-show 并校正相对得分卡高度
       requestAnimationFrame(() => {
+        syncTimerFloatOffset();
         if (!timerFloatEl.hidden) timerFloatEl.classList.add('is-show');
       });
       return;
@@ -1461,6 +1484,7 @@
       btn.setAttribute('aria-label', label);
       btn.setAttribute('title', label);
     }
+    requestAnimationFrame(syncTimerFloatOffset);
   }
   function scoreFloatHTML(year, subject) {
     const c = computePaperScore(year, subject);
@@ -1476,6 +1500,7 @@
     box.classList.toggle('is-collapsed', floatFolded());   // 转屏 / 改窗口宽度时跟着默认值走
     box.setAttribute('title', floatTitle(floatFolded()));
     paintYearMarks();   // 这一卷刚记完最后一题的话，年份按钮立刻打勾
+    requestAnimationFrame(syncTimerFloatOffset);
   }
 
   /* ── 重点题 / 补充真题页的得分卡 ──
@@ -1926,9 +1951,113 @@
   }
   if (isExamMode()) document.documentElement.setAttribute('data-exam-mode', '1');
 
+  /* ── 数学题目缩放与宽屏铺展：默认 100% 保持原样，可自由调节 90%–150%（放大时自动拓宽版心） ── */
+  const QSCALE_KEY = 'kaoyanMath.qscale.v1';
+  const QSCALE_MIN = 90;
+  const QSCALE_MAX = 150;
+  const QSCALE_PRESETS = [100, 110, 120, 130, 140];
+  function getQScale() {
+    try {
+      const n = Number(localStorage.getItem(QSCALE_KEY));
+      if (Number.isFinite(n) && n >= QSCALE_MIN && n <= QSCALE_MAX) return Math.round(n);
+    } catch (e) {}
+    return 100;
+  }
+  function syncQScaleUI(scale) {
+    const val = scale ?? getQScale();
+    for (const wrap of appEl.querySelectorAll('[data-qscale-wrap]')) {
+      const pill = wrap.querySelector('.qscale-pill');
+      if (pill) pill.classList.toggle('is-on', val !== 100);
+      const txt = wrap.querySelector('[data-qscale-txt]');
+      if (txt) txt.textContent = val === 100 ? '默认' : `${val}%`;
+      const pv = wrap.querySelector('[data-qscale-pop-val]');
+      if (pv) pv.textContent = `${val}%`;
+      const rng = wrap.querySelector('[data-qscale-range]');
+      if (rng && Number(rng.value) !== val) rng.value = String(val);
+      const dec = wrap.querySelector('.qscale-pill [data-qscale-step="-10"]');
+      if (dec) dec.disabled = val <= QSCALE_MIN;
+      const inc = wrap.querySelector('.qscale-pill [data-qscale-step="10"]');
+      if (inc) inc.disabled = val >= QSCALE_MAX;
+      for (const chip of wrap.querySelectorAll('[data-qscale-set]')) {
+        if (chip.classList.contains('qsp-reset')) chip.hidden = val === 100;
+        else chip.classList.toggle('is-on', Number(chip.dataset.qscaleSet) === val);
+      }
+    }
+  }
+  function applyQScale(raw, persist = true) {
+    const val = Math.max(QSCALE_MIN, Math.min(QSCALE_MAX, Math.round(Number(raw) || 100)));
+    const r = document.documentElement;
+    if (val === 100) {
+      r.removeAttribute('data-qscale');
+      r.removeAttribute('data-qscale-wide');
+      r.style.removeProperty('--qscale');
+      r.style.removeProperty('--qscale-pad');
+      r.style.removeProperty('--qpage-max');
+    } else {
+      r.setAttribute('data-qscale', '1');
+      r.style.setProperty('--qscale', (val / 100).toFixed(2));
+      r.style.setProperty('--qscale-pad', (1 + (val - 100) / 200).toFixed(3));
+      if (val > 100) {
+        const extra = val - 100;
+        const maxPx = Math.round(1080 + extra * 18);
+        const gutter = Math.max(36, Math.round(112 - extra * 2.4));
+        r.setAttribute('data-qscale-wide', '1');
+        r.style.setProperty('--qpage-max', `min(${maxPx}px, calc(100% - ${gutter}px))`);
+      } else {
+        r.removeAttribute('data-qscale-wide');
+        r.style.removeProperty('--qpage-max');
+      }
+    }
+    if (persist) {
+      try {
+        if (val === 100) localStorage.removeItem(QSCALE_KEY);
+        else localStorage.setItem(QSCALE_KEY, String(val));
+      } catch (e) {}
+    }
+    syncQScaleUI(val);
+    requestAnimationFrame(syncTimerFloatOffset);
+  }
+  function closeQScalePops() {
+    for (const pop of appEl.querySelectorAll('[data-qscale-pop]:not([hidden])')) {
+      pop.hidden = true;
+      const btn = pop.closest('[data-qscale-wrap]')?.querySelector('[data-qscale-open]');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+  }
+  function qScaleControlHTML() {
+    const val = getQScale();
+    const presets = QSCALE_PRESETS.map(v =>
+      `<button class="qsp-chip${val === v ? ' is-on' : ''}" type="button" data-qscale-set="${v}">${v === 100 ? '默认' : `${v}%`}</button>`
+    ).join('');
+    return `<div class="qscale-wrap" data-qscale-wrap>`
+      + `<div class="qscale-pill${val !== 100 ? ' is-on' : ''}" role="group" aria-label="题目大小调节">`
+        + `<button class="qs-step" type="button" data-qscale-step="-10" aria-label="缩小题目" title="缩小 10%"${val <= QSCALE_MIN ? ' disabled' : ''}>−</button>`
+        + `<button class="qs-val" type="button" data-qscale-open aria-expanded="false" aria-label="调节题目大小" title="调节题目显示大小（放大时自动拓宽版心）">`
+          + `<span class="qs-aa">Aa</span><b data-qscale-txt>${val === 100 ? '默认' : `${val}%`}</b>`
+        + `</button>`
+        + `<button class="qs-step" type="button" data-qscale-step="10" aria-label="放大题目" title="放大 10%"${val >= QSCALE_MAX ? ' disabled' : ''}>+</button>`
+      + `</div>`
+      + `<div class="qscale-pop" data-qscale-pop hidden>`
+        + `<div class="qsp-head"><span>题目大小</span><b data-qscale-pop-val>${val}%</b></div>`
+        + `<div class="qsp-presets" role="group" aria-label="常用缩放比例">${presets}</div>`
+        + `<div class="qsp-slider-row">`
+          + `<button class="qsp-mini" type="button" data-qscale-step="-5" aria-label="减小 5%">−5%</button>`
+          + `<input class="qsp-range" type="range" min="${QSCALE_MIN}" max="${QSCALE_MAX}" step="5" value="${val}" data-qscale-range aria-label="自定义题目放大比例">`
+          + `<button class="qsp-mini" type="button" data-qscale-step="5" aria-label="增大 5%">+5%</button>`
+        + `</div>`
+        + `<div class="qsp-foot">`
+          + `<span>放大时自动加宽版心铺屏</span>`
+          + `<button class="qsp-reset" type="button" data-qscale-set="100"${val === 100 ? ' hidden' : ''}>恢复默认</button>`
+        + `</div>`
+      + `</div>`
+      + `</div>`;
+  }
+  applyQScale(getQScale(), false);
+
   function paperToolsHTML() {
     const em = isExamMode();
     return `<div class="paper-tools">`
+      + qScaleControlHTML()
       + `<button class="pt-btn${em ? ' on' : ''}" type="button" data-exam-toggle aria-pressed="${em}" title="隐藏考点、难度与重点标签，模拟真实考场 (快捷键 E)">🎯 考场防剧透</button>`
       + `<button class="pt-btn" type="button" data-ans-all="0" title="一键展开或收起本页全部解析">📖 展开全部解析</button>`
       + `</div>`;
@@ -2914,7 +3043,10 @@
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/><path d="M6 9h4M6 11.5h4"/></svg>重点题 PDF</button>
         </div>
       </header>
-      <section class="section">${body || '<div class="card empty">该年份重点题整理中</div>'}</section>
+      <section class="section">
+        <div class="sec-head"><h2>按考点精析</h2><div class="paper-tools">${qScaleControlHTML()}</div></div>
+        ${body || '<div class="card empty">该年份重点题整理中</div>'}
+      </section>
       ${pageFloatHTML(year)}`;
   }
 
@@ -2992,7 +3124,7 @@
         <p class="supp-note">题号后星级为该题难度（1—5★），与真题页一致。</p>
       </section>
       <section class="section">
-        <div class="sec-head"><h2>补充真题 · 逐题精析</h2><span class="hint">点击「答案 · 解析」展开</span></div>
+        <div class="sec-head"><h2>补充真题 · 逐题精析</h2><div class="paper-tools">${qScaleControlHTML()}</div></div>
         ${detail || '<div class="card empty">该年份补充真题整理中</div>'}
       </section>
       ${pageFloatHTML(year)}`;
@@ -3063,7 +3195,7 @@
         <p>「导出做题本」只印题目、不带答案：选择填空每页两道，解答题一题一页，每题下面留出答题空白，适合把错题重新做一遍再对答案。</p>
       </div>
       <section class="section">
-        <div class="sec-head"><h2>错题清单</h2><span class="hint">按年份倒序 · 同一年份内按科目</span></div>
+        <div class="sec-head"><h2>错题清单</h2><div class="paper-tools">${qScaleControlHTML()}</div></div>
         ${sections}
       </section>`;
   }
@@ -3703,9 +3835,10 @@
     renderSuppSubjDrop();
     renderYearProgress();
     renderMockBar();
+    syncQScaleUI();
     paintTimers();
     paintTimerFloat(true);
-    requestAnimationFrame(() => paintTimerFloat(true));
+    requestAnimationFrame(() => { syncTimerFloatOffset(); paintTimerFloat(true); });
     if (state.view === 'mock' && !state.paper) scheduleMockHydration();
   }
 
@@ -3975,6 +4108,32 @@
         el.classList.add('kb-focus');
         setTimeout(() => el.classList.remove('kb-focus'), 1600);
       }
+      return;
+    }
+
+    // 题目大小 / 缩放调节
+    const qsOpen = e.target.closest('[data-qscale-open]');
+    if (qsOpen) {
+      const wrap = qsOpen.closest('[data-qscale-wrap]');
+      const pop = wrap && wrap.querySelector('[data-qscale-pop]');
+      if (pop) {
+        const willOpen = pop.hidden;
+        closeQScalePops();
+        if (willOpen) {
+          pop.hidden = false;
+          qsOpen.setAttribute('aria-expanded', 'true');
+        }
+      }
+      return;
+    }
+    const qsStep = e.target.closest('[data-qscale-step]');
+    if (qsStep) {
+      applyQScale(getQScale() + Number(qsStep.dataset.qscaleStep), true);
+      return;
+    }
+    const qsSet = e.target.closest('[data-qscale-set]');
+    if (qsSet) {
+      applyQScale(Number(qsSet.dataset.qscaleSet), true);
       return;
     }
 
@@ -5131,6 +5290,11 @@
   const pp = Number(params.get('paper'));
   /* ── 单题笔记自动保存 + 键盘快捷键 (J/K 切题, A 开关解析, W 收/移错题, E 考场防剧透) ── */
   appEl.addEventListener('input', e => {
+    const qsRange = e.target.closest('[data-qscale-range]');
+    if (qsRange) {
+      applyQScale(Number(qsRange.value), true);
+      return;
+    }
     const ta = e.target.closest('[data-note-ta]');
     if (!ta) return;
     const k = ta.dataset.noteTa;
@@ -5152,7 +5316,15 @@
     if (qjb) qjb.classList.toggle('is-note', !!val.trim());
   });
 
+  document.addEventListener('click', e => {
+    if (!e.target.closest('[data-qscale-wrap]')) closeQScalePops();
+  });
+
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && appEl.querySelector('[data-qscale-pop]:not([hidden])')) {
+      closeQScalePops();
+      return;
+    }
     const t = e.target;
     const tag = (t && t.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable) || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
