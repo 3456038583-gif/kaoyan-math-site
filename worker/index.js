@@ -2,8 +2,8 @@
  * 考研资料总库 · Cloudflare Worker 后端
  *
  * 功能：
- * - 多方式统一登录：邮箱密码（开箱即用）、邮箱验证码（Resend）、Google OAuth、GitHub OAuth、手机号验证码（Twilio / 自定义 Webhook）
- * - 多身份自动关联：同一用户可绑定邮箱、Google、GitHub、手机号，跨主站 kaoyan.feikntn111.com 与数学站 math.feikntn111.com 共享登录态
+ * - 多方式统一登录：邮箱密码、邮箱验证码（Resend）、Google OAuth、GitHub OAuth
+ * - 多身份自动关联：同一用户可绑定邮箱、Google、GitHub，跨主站 kaoyan.feikntn111.com 与数学站 math.feikntn111.com 共享登录态
  * - 本地优先云同步：/api/sync/pull 与 /api/sync/push（按 localStorage key 增量同步，时间戳 LWW 防覆盖）
  */
 
@@ -89,14 +89,6 @@ async function handleApi(request, env, url, ctx) {
     return handleVerifyEmailCode(request, env);
   }
 
-  // 手机号短信验证码登录/绑定
-  if (method === 'POST' && path === '/api/auth/phone/send-code') {
-    return handleSendPhoneCode(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/phone/verify') {
-    return handleVerifyPhoneCode(request, env);
-  }
-
   // OAuth: Google & GitHub
   if (method === 'GET' && path === '/api/auth/oauth/google/start') {
     return handleOAuthStart(request, env, 'google');
@@ -129,11 +121,7 @@ function getEnabledProviders(env) {
     emailPassword: true,
     emailCode: Boolean(env.RESEND_API_KEY),
     google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-    github: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
-    phone: Boolean(
-      (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM) ||
-      env.SMS_WEBHOOK_URL
-    )
+    github: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET)
   };
 }
 
@@ -347,142 +335,6 @@ async function handleVerifyEmailCode(request, env) {
   } catch (err) {
     if (String(err?.message || '').includes('UNIQUE')) {
       const raced = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
-      if (raced) return createSessionResponse(request, env, raced.id, 200);
-    }
-    throw err;
-  }
-
-  return createSessionResponse(request, env, userId, 200);
-}
-
-/* ─────────────────────────── 手机号短信验证码 ─────────────────────────── */
-
-async function handleSendPhoneCode(request, env) {
-  const hasTwilio = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM);
-  const hasWebhook = Boolean(env.SMS_WEBHOOK_URL);
-  if (!hasTwilio && !hasWebhook) {
-    return json({ error: '站点尚未配置短信通道（Twilio 或自定义短信 Webhook），请使用邮箱或第三方登录' }, 503);
-  }
-
-  const body = await readJson(request);
-  const phone = normalizePhone(body?.phone);
-  if (!phone) return json({ error: '请输入有效的手机号（如 13800138000 或 +8613800138000）' }, 400);
-
-  const ip = getClientIp(request);
-  const rateErr = await checkCodeRateLimit(env, 'sms', phone, ip);
-  if (rateErr) return json({ error: rateErr }, 429);
-
-  const code = randomDigits(6);
-  const now = Date.now();
-  const codeId = crypto.randomUUID();
-  const codeHash = await sha256Hex(`sms:${phone}:${code}`);
-
-  await env.DB.prepare(
-    'INSERT INTO verification_codes (id, channel, target, purpose, code_hash, expires_at, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(codeId, 'sms', phone, 'login', codeHash, now + CODE_TTL_MS, ip, now).run();
-
-  const rollbackCode = () => env.DB.prepare('DELETE FROM verification_codes WHERE id = ?').bind(codeId).run().catch(() => {});
-
-  if (hasWebhook) {
-    const headers = { 'Content-Type': 'application/json' };
-    if (env.SMS_WEBHOOK_SECRET) headers['Authorization'] = `Bearer ${env.SMS_WEBHOOK_SECRET}`;
-    let res;
-    try {
-      res = await fetch(env.SMS_WEBHOOK_URL, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ phone, code, ttlMinutes: 10 })
-      });
-    } catch (_) {
-      await rollbackCode();
-      return json({ error: '短信发送失败，请稍后重试' }, 502);
-    }
-    if (!res.ok) {
-      await rollbackCode();
-      return json({ error: '短信发送失败，请稍后重试' }, 502);
-    }
-  } else {
-    const auth = btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`);
-    const form = new URLSearchParams({
-      To: phone,
-      From: env.TWILIO_FROM,
-      Body: `【考研资料总库】你的登录验证码是 ${code}，10分钟内有效。`
-    });
-    let res;
-    try {
-      res = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${auth}`,
-            'Content-Type': 'application/x-www-form-urlencoded'
-          },
-          body: form.toString()
-        }
-      );
-    } catch (_) {
-      await rollbackCode();
-      return json({ error: '短信发送失败，请稍后重试' }, 502);
-    }
-    if (!res.ok) {
-      await rollbackCode();
-      return json({ error: '短信发送失败，请稍后重试' }, 502);
-    }
-  }
-
-  return json({ ok: true, cooldown: 60 });
-}
-
-async function handleVerifyPhoneCode(request, env) {
-  const body = await readJson(request);
-  const phone = normalizePhone(body?.phone);
-  const code = String(body?.code || '').trim();
-  if (!phone || !/^\d{6}$/.test(code)) {
-    return json({ error: '请输入有效的手机号和 6 位验证码' }, 400);
-  }
-
-  const verifyErr = await consumeVerificationCode(env, 'sms', phone, code, 'login');
-  if (verifyErr) return json({ error: verifyErr }, 400);
-
-  const now = Date.now();
-  const currentUser = await getSessionUser(request, env);
-  const row = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
-
-  if (row) {
-    if (currentUser && row.id !== currentUser.id) {
-      return json({ error: '该手机号已绑定到其他账号，请退出当前账号后再登录' }, 409);
-    }
-    await env.DB.prepare('UPDATE users SET phone_verified = 1, last_login_at = ?, updated_at = ? WHERE id = ?')
-      .bind(now, now, row.id).run();
-    return createSessionResponse(request, env, row.id, 200);
-  }
-
-  if (currentUser && !currentUser.phone) {
-    await env.DB.batch([
-      env.DB.prepare('UPDATE users SET phone = ?, phone_verified = 1, updated_at = ? WHERE id = ?')
-        .bind(phone, now, currentUser.id),
-      env.DB.prepare(
-        'INSERT OR IGNORE INTO auth_identities (id, user_id, provider, provider_user_id, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).bind(crypto.randomUUID(), currentUser.id, 'phone', phone, maskPhone(phone), now)
-    ]);
-    return createSessionResponse(request, env, currentUser.id, 200);
-  }
-
-  const userId = crypto.randomUUID();
-  const displayName = maskPhone(phone);
-  try {
-    await env.DB.batch([
-      env.DB.prepare(
-        'INSERT INTO users (id, phone, name, phone_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, 1, ?, ?, ?)'
-      ).bind(userId, phone, displayName, now, now, now),
-      env.DB.prepare(
-        'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).bind(crypto.randomUUID(), userId, 'phone', phone, displayName, now)
-    ]);
-  } catch (err) {
-    if (String(err?.message || '').includes('UNIQUE')) {
-      const raced = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
       if (raced) return createSessionResponse(request, env, raced.id, 200);
     }
     throw err;
@@ -1021,13 +873,6 @@ function normalizeEmail(v) {
 
 function isValidEmail(v) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) && v.length <= 160;
-}
-
-function normalizePhone(v) {
-  const s = String(v || '').replace(/[\s\-()]/g, '');
-  if (/^1[3-9]\d{9}$/.test(s)) return `+86${s}`;
-  if (/^\+[1-9]\d{7,14}$/.test(s)) return s;
-  return '';
 }
 
 function maskPhone(p) {

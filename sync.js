@@ -16,13 +16,13 @@
   var state = {
     available: false,
     user: null,
-    providers: { emailPassword: true, emailCode: false, google: false, github: false, phone: false },
+    providers: { emailPassword: true, emailCode: false, google: false, github: false },
     syncStatus: 'idle', // idle | syncing | ok | error
     lastSyncAt: 0,
     dirty: {}, // { key: { deleted: bool, ts: number } }
     timer: null,
     applyingRemote: false,
-    mode: 'password', // password | emailCode | phone
+    mode: 'password', // password | emailCode
     pwSubMode: 'login', // login | register
     cooldown: 0,
     cooldownTimer: null
@@ -652,7 +652,7 @@
         + '  <button type="button" class="ky-auth-link" id="ky-toggle-reg">' + (isReg ? '返回登录' : '用邮箱注册新账号') + '</button>'
         + '</div>'
         + '</form>';
-    } else if (state.mode === 'emailCode') {
+    } else {
       formHtml = ''
         + (!p.emailCode ? '<div class="ky-auth-msg info">管理员尚未配置 Resend 发信密钥，暂时请使用「邮箱密码」方式登录。</div>' : '')
         + '<form id="ky-auth-form">'
@@ -662,17 +662,6 @@
         + '  <button type="button" class="ky-auth-btn2" id="ky-send-code"' + (!p.emailCode || state.cooldown > 0 ? ' disabled' : '') + '>' + (state.cooldown > 0 ? state.cooldown + 's' : '获取验证码') + '</button>'
         + '</div></div>'
         + '<button type="submit" class="ky-auth-btn"' + (!p.emailCode ? ' disabled' : '') + '>验证并登录 / 自动注册</button>'
-        + '</form>';
-    } else {
-      formHtml = ''
-        + (!p.phone ? '<div class="ky-auth-msg info">管理员尚未配置短信通道（Twilio / 自定义短信接口），暂时请使用「邮箱密码」方式登录。</div>' : '')
-        + '<form id="ky-auth-form">'
-        + '<div class="ky-auth-field"><label>手机号</label><input class="ky-auth-input" type="tel" name="phone" required placeholder="13800138000 或 +86..."></div>'
-        + '<div class="ky-auth-field"><label>6 位短信验证码</label><div class="ky-auth-row">'
-        + '  <input class="ky-auth-input" name="code" required pattern="\\d{6}" maxlength="6" placeholder="输入 6 位验证码">'
-        + '  <button type="button" class="ky-auth-btn2" id="ky-send-code"' + (!p.phone || state.cooldown > 0 ? ' disabled' : '') + '>' + (state.cooldown > 0 ? state.cooldown + 's' : '获取验证码') + '</button>'
-        + '</div></div>'
-        + '<button type="submit" class="ky-auth-btn"' + (!p.phone ? ' disabled' : '') + '>验证并登录 / 自动注册</button>'
         + '</form>';
     }
 
@@ -690,7 +679,6 @@
       + '    <div class="ky-auth-tabs" role="tablist">'
       + '      <button type="button" role="tab" aria-selected="' + (state.mode === 'password') + '" class="ky-auth-tab' + (state.mode === 'password' ? ' on' : '') + '" data-mode="password">邮箱密码</button>'
       + '      <button type="button" role="tab" aria-selected="' + (state.mode === 'emailCode') + '" class="ky-auth-tab' + (state.mode === 'emailCode' ? ' on' : '') + '" data-mode="emailCode">邮箱验证码</button>'
-      + '      <button type="button" role="tab" aria-selected="' + (state.mode === 'phone') + '" class="ky-auth-tab' + (state.mode === 'phone' ? ' on' : '') + '" data-mode="phone">手机号</button>'
       + '    </div>'
       + formHtml
       + '    <div class="ky-auth-div">其他登录方式</div>'
@@ -723,13 +711,9 @@
     if (sendBtn) {
       sendBtn.addEventListener('click', function () {
         var form = modalMask.querySelector('#ky-auth-form');
-        var isPhone = state.mode === 'phone';
-        var endpoint = isPhone ? '/api/auth/phone/send-code' : '/api/auth/email/send-code';
-        var payload = isPhone
-          ? { phone: form.phone.value }
-          : { email: form.email.value, purpose: state.mode === 'password' ? 'register' : 'login' };
+        var payload = { email: form.email.value, purpose: state.mode === 'password' ? 'register' : 'login' };
         sendBtn.disabled = true;
-        api(endpoint, { method: 'POST', body: payload })
+        api('/api/auth/email/send-code', { method: 'POST', body: payload })
           .then(function (r) {
             startCooldown(r.cooldown || 60);
             setModalMsg('验证码已发送，请查收（10 分钟内有效）。', 'ok');
@@ -762,15 +746,10 @@
               name: formEl.name ? formEl.name.value : ''
             }
           });
-        } else if (state.mode === 'emailCode') {
+        } else {
           req = api('/api/auth/email/verify', {
             method: 'POST',
             body: { email: formEl.email.value, code: formEl.code.value }
-          });
-        } else {
-          req = api('/api/auth/phone/verify', {
-            method: 'POST',
-            body: { phone: formEl.phone.value, code: formEl.code.value }
           });
         }
 
@@ -809,8 +788,7 @@
         clearInterval(state.cooldownTimer);
         state.cooldownTimer = null;
         if (b) {
-          var canSend = state.mode === 'phone' ? state.providers.phone : state.providers.emailCode;
-          b.disabled = !canSend;
+          b.disabled = !state.providers.emailCode;
           b.textContent = '获取验证码';
         }
       } else if (b) {
