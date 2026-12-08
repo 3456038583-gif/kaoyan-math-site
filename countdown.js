@@ -125,27 +125,48 @@
   ];
 
   /* ── 1. 立即应用主题与字号（减少首屏闪烁） ── */
+  var THEME_META_COLOR = {
+    classic: '#fdfdfb',
+    glass: '#edf3fb',
+    'glass-dark': '#090e1a',
+    dark: '#121614',
+    sage: '#e6efe8',
+    eink: '#ffffff'
+  };
+  function updateThemeColorMeta(id) {
+    var col = THEME_META_COLOR[id || 'classic'] || '#fdfdfb';
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      (document.head || document.documentElement).appendChild(meta);
+    }
+    meta.setAttribute('content', col);
+  }
   function getTheme() {
     try { return localStorage.getItem(THEME_KEY) || 'classic'; } catch (e) { return 'classic'; }
   }
   function applyTheme(id) {
     var root = document.documentElement;
-    if (!id || id === 'classic') {
+    var norm = id || 'classic';
+    if (norm === 'classic') {
       root.removeAttribute('data-style');
-      root.removeAttribute('data-theme');
+      // 显式指定浅色纸感，确保暗色操作系统用户也能切回亮色墨笺纸感
+      root.setAttribute('data-theme', 'light');
     } else {
-      root.setAttribute('data-style', id);
-      if (id === 'glass' || id === 'sage' || id === 'eink') {
+      root.setAttribute('data-style', norm);
+      if (norm === 'glass' || norm === 'sage' || norm === 'eink') {
         root.setAttribute('data-theme', 'light');
       } else {
         root.setAttribute('data-theme', 'dark');
       }
     }
-    try { localStorage.setItem(THEME_KEY, id || 'classic'); } catch (e) {}
+    updateThemeColorMeta(norm);
+    try { localStorage.setItem(THEME_KEY, norm); } catch (e) {}
     document.querySelectorAll('.ky-th').forEach(function (b) {
-      b.classList.toggle('on', b.getAttribute('data-t') === (id || 'classic'));
+      b.classList.toggle('on', b.getAttribute('data-t') === norm);
     });
-    window.dispatchEvent(new CustomEvent('ky:theme', { detail: id || 'classic' }));
+    window.dispatchEvent(new CustomEvent('ky:theme', { detail: norm }));
   }
   window.__kyApplyTheme = applyTheme;
   window.__kyGetTheme = getTheme;

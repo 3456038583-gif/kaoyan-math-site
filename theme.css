@@ -117,8 +117,12 @@ html, body { overflow-x: clip; }
   color-scheme: light;
 }
 :root[data-style="sage"][data-view="m1"] { --accent: #245a7a !important; --accent-soft: #d4e4ee !important; }
+:root[data-style="sage"][data-view="m2"] { --accent: #1d6b52 !important; --accent-soft: #d0e8de !important; }
 :root[data-style="sage"][data-view="m3"] { --accent: #6c4666 !important; --accent-soft: #e4d9e3 !important; }
-:root[data-style="sage"][data-view="key"] { --accent: #9e3c30 !important; --accent-soft: #edd9d5 !important; }
+:root[data-style="sage"][data-view="key"],
+:root[data-style="sage"][data-view="wrong"] { --accent: #9e3c30 !important; --accent-soft: #edd9d5 !important; }
+:root[data-style="sage"][data-view="supp"] { --accent: #7a5c1f !important; --accent-soft: #ebe3cf !important; }
+:root[data-style="sage"][data-view="mock"] { --accent: #1d6b52 !important; --accent-soft: #d0e8de !important; }
 
 /* ── 4. 水墨宣纸（E-Ink Editorial） ────────────────────────────────────── */
 :root[data-style="eink"] {
@@ -138,16 +142,49 @@ html, body { overflow-x: clip; }
   --accent-ink: #ffffff !important;
   --focus-ring: #111111 !important;
   --gold: #404040 !important;
+  --gold-soft: #efefef !important;
   --red: #111111 !important;
   --red-soft: #ecece9 !important;
-  --green: #1f4d36 !important;
-  --green-soft: #e6efe9 !important;
-  --done: #166534 !important;
-  --done-on-pill: #86efac !important;
+  --green: #111111 !important;
+  --green-soft: #ededeb !important;
+  --easy: #262626 !important;
+  --easy-soft: #f0f0ee !important;
+  --mid: #404040 !important;
+  --mid-soft: #ededeb !important;
+  --hard: #111111 !important;
+  --hard-soft: #e6e6e3 !important;
+  --done: #111111 !important;
+  --done-soft: #ededeb !important;
+  --done-on-pill: #d4d4d0 !important;
   --shadow: none !important;
   color-scheme: light;
 }
-:root[data-style="eink"] .card,
+:root[data-style="eink"] *,
+:root[data-style="eink"] *::before,
+:root[data-style="eink"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-style="eink"] .card::before,
+:root[data-style="eink"] .cards .card::before {
+  display: none !important;
+}
+:root[data-style="eink"] .qvlink {
+  --vl-bg: #f4f4f2 !important;
+  --vl-bd: #262626 !important;
+  --vl-fg: #111111 !important;
+}
+:root[data-style="eink"] .ky-sync-dot,
+:root[data-style="eink"] .ky-sync-dot.syncing,
+:root[data-style="eink"] .ky-sync-dot.err {
+  background: #111111 !important;
+  animation: none !important;
+}
+:root[data-style="eink"] .vs-ans button {
+  background: #ffffff !important;
+  color: #111111 !important;
+  border-color: #262626 !important;
+}
 :root[data-style="eink"] .qcard,
 :root[data-style="eink"] .mockpcard,
 :root[data-style="eink"] .scorecard,
@@ -158,6 +195,11 @@ html, body { overflow-x: clip; }
   border-color: #262626 !important;
   border-radius: 2px !important;
 }
+:root[data-style="eink"] .cards .card {
+  box-shadow: none !important;
+  border-color: #262626 !important;
+  border-radius: 0 !important;
+}
 
 /* ── 5. Liquid Glass 液态玻璃（亮色） ──────────────────────────────────── */
 :root[data-style="glass"] {
@@ -167,9 +209,9 @@ html, body { overflow-x: clip; }
   --ink: #0f172a !important;
   --ink-2: #334155 !important;
   --muted: #475569 !important;
-  --line: rgba(255, 255, 255, 0.72) !important;
-  --line-soft: rgba(148, 163, 184, 0.24) !important;
-  --line-strong: rgba(15, 23, 42, 0.28) !important;
+  --line: rgba(15, 23, 42, 0.14) !important;
+  --line-soft: rgba(15, 23, 42, 0.08) !important;
+  --line-strong: rgba(15, 23, 42, 0.26) !important;
   --mask: rgba(255, 255, 255, 0.48) !important;
   --accent: #1d5fb8 !important;
   --accent-soft: rgba(29, 95, 184, 0.12) !important;
@@ -193,7 +235,9 @@ html, body { overflow-x: clip; }
 :root[data-style="glass"][data-view="m2"],
 :root[data-style="glass"][data-view="y2"] { --accent: #127857 !important; --accent-soft: rgba(18, 120, 87, 0.13) !important; }
 :root[data-style="glass"][data-view="m3"] { --accent: #863d73 !important; --accent-soft: rgba(134, 61, 115, 0.13) !important; }
-:root[data-style="glass"][data-view="key"] { --accent: #c23b3b !important; --accent-soft: rgba(194, 59, 59, 0.12) !important; }
+:root[data-style="glass"][data-view="key"],
+:root[data-style="glass"][data-view="wrong"] { --accent: #c23b3b !important; --accent-soft: rgba(194, 59, 59, 0.12) !important; }
+:root[data-style="glass"][data-view="supp"] { --accent: #a16207 !important; --accent-soft: rgba(161, 98, 7, 0.12) !important; }
 :root[data-style="glass"][data-view="mock"],
 :root[data-style="glass"][data-view="pol"] { --accent: #0f766e !important; --accent-soft: rgba(15, 118, 110, 0.13) !important; }
 
@@ -247,7 +291,9 @@ html, body { overflow-x: clip; }
 :root[data-style="glass-dark"][data-view="m2"],
 :root[data-style="glass-dark"][data-view="y2"] { --accent: #5eead4 !important; --accent-soft: rgba(94, 234, 212, 0.15) !important; }
 :root[data-style="glass-dark"][data-view="m3"] { --accent: #e09ce0 !important; --accent-soft: rgba(224, 156, 224, 0.15) !important; }
-:root[data-style="glass-dark"][data-view="key"] { --accent: #ff8577 !important; --accent-soft: rgba(255, 133, 119, 0.16) !important; }
+:root[data-style="glass-dark"][data-view="key"],
+:root[data-style="glass-dark"][data-view="wrong"] { --accent: #ff8577 !important; --accent-soft: rgba(255, 133, 119, 0.16) !important; }
+:root[data-style="glass-dark"][data-view="supp"] { --accent: #eab967 !important; --accent-soft: rgba(234, 185, 103, 0.16) !important; }
 :root[data-style="glass-dark"][data-view="mock"],
 :root[data-style="glass-dark"][data-view="pol"] { --accent: #67e8f9 !important; --accent-soft: rgba(103, 232, 249, 0.15) !important; }
 
@@ -298,10 +344,12 @@ html, body { overflow-x: clip; }
   border-radius: 0 0 16px 16px;
 }
 
-/* 当 .sitebar 紧邻二级吸顶栏（.pbar / .navwrap）时，底角拉直无缝拼接 */
+/* 当 .sitebar 紧邻二级吸顶栏（.pbar / .navwrap / .page）时，底角拉直无缝拼接 */
 :root[data-style="glass"] .sitebar:has(+ .pbar),
+:root[data-style="glass"] .sitebar:has(+ .page),
 :root[data-style="glass"] .page .sitebar,
 :root[data-style="glass-dark"] .sitebar:has(+ .pbar),
+:root[data-style="glass-dark"] .sitebar:has(+ .page),
 :root[data-style="glass-dark"] .page .sitebar {
   border-radius: 0 !important;
 }
@@ -373,6 +421,7 @@ html, body { overflow-x: clip; }
 }
 :root[data-style="glass"] .cards .card,
 :root[data-style="glass-dark"] .cards .card {
+  margin-inline: 0 !important;
   padding: 20px !important;
 }
 
@@ -412,6 +461,20 @@ html, body { overflow-x: clip; }
 :root[data-style="glass"] .note-wrap,
 :root[data-style="glass"] .callout,
 :root[data-style="glass"] .box,
+:root[data-style="glass"] .w-toolbar,
+:root[data-style="glass"] .w-legend,
+:root[data-style="glass"] .y-card,
+:root[data-style="glass"] .studio-side,
+:root[data-style="glass"] .studio-card,
+:root[data-style="glass"] .corpus-card,
+:root[data-style="glass"] .xm-controls,
+:root[data-style="glass"] .xm-card,
+:root[data-style="glass"] .xm-supp-bar,
+:root[data-style="glass"] .xm-note-box,
+:root[data-style="glass"] .op-side-in,
+:root[data-style="glass"] .op-toc,
+:root[data-style="glass"] .quiz-hud,
+:root[data-style="glass"] .section-catalogue,
 :root[data-style="glass-dark"] .card,
 :root[data-style="glass-dark"] .qcard,
 :root[data-style="glass-dark"] .mockpcard,
@@ -421,7 +484,6 @@ html, body { overflow-x: clip; }
 :root[data-style="glass-dark"] .pcard,
 :root[data-style="glass-dark"] .wcard,
 :root[data-style="glass-dark"] .dash-strip,
-:root[data-style="glass-dark"] .checkin-strip,
 :root[data-style="glass-dark"] .gfb-card,
 :root[data-style="glass-dark"] .guide-shell,
 :root[data-style="glass-dark"] .board,
@@ -439,7 +501,21 @@ html, body { overflow-x: clip; }
 :root[data-style="glass-dark"] .topicbox,
 :root[data-style="glass-dark"] .note-wrap,
 :root[data-style="glass-dark"] .callout,
-:root[data-style="glass-dark"] .box {
+:root[data-style="glass-dark"] .box,
+:root[data-style="glass-dark"] .w-toolbar,
+:root[data-style="glass-dark"] .w-legend,
+:root[data-style="glass-dark"] .y-card,
+:root[data-style="glass-dark"] .studio-side,
+:root[data-style="glass-dark"] .studio-card,
+:root[data-style="glass-dark"] .corpus-card,
+:root[data-style="glass-dark"] .xm-controls,
+:root[data-style="glass-dark"] .xm-card,
+:root[data-style="glass-dark"] .xm-supp-bar,
+:root[data-style="glass-dark"] .xm-note-box,
+:root[data-style="glass-dark"] .op-side-in,
+:root[data-style="glass-dark"] .op-toc,
+:root[data-style="glass-dark"] .quiz-hud,
+:root[data-style="glass-dark"] .section-catalogue {
   background: var(--glass-bg) !important;
   backdrop-filter: blur(22px) saturate(185%);
   -webkit-backdrop-filter: blur(22px) saturate(185%);
@@ -456,11 +532,16 @@ html, body { overflow-x: clip; }
 :root[data-style="glass"] .tzoom-card,
 :root[data-style="glass"] .confirm-box,
 :root[data-style="glass"] .vstudy,
-:root[data-style="glass"] .ky-auth-card {
-  background: rgba(255, 255, 255, 0.88) !important;
+:root[data-style="glass"] .ky-auth-card,
+:root[data-style="glass"] .subjdrop-menu,
+:root[data-style="glass"] .chart-tip,
+:root[data-style="glass"] .efloat,
+:root[data-style="glass"] .fm-dialog,
+:root[data-style="glass"] .nav-toggle {
+  background: rgba(255, 255, 255, 0.92) !important;
   backdrop-filter: blur(26px) saturate(190%);
   -webkit-backdrop-filter: blur(26px) saturate(190%);
-  border-color: rgba(255, 255, 255, 0.9) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
 }
 :root[data-style="glass-dark"] .scorebar,
 :root[data-style="glass-dark"] .scorefloat,
@@ -469,8 +550,13 @@ html, body { overflow-x: clip; }
 :root[data-style="glass-dark"] .tzoom-card,
 :root[data-style="glass-dark"] .confirm-box,
 :root[data-style="glass-dark"] .vstudy,
-:root[data-style="glass-dark"] .ky-auth-card {
-  background: rgba(14, 22, 38, 0.9) !important;
+:root[data-style="glass-dark"] .ky-auth-card,
+:root[data-style="glass-dark"] .subjdrop-menu,
+:root[data-style="glass-dark"] .chart-tip,
+:root[data-style="glass-dark"] .efloat,
+:root[data-style="glass-dark"] .fm-dialog,
+:root[data-style="glass-dark"] .nav-toggle {
+  background: rgba(12, 20, 36, 0.94) !important;
   backdrop-filter: blur(26px) saturate(190%);
   -webkit-backdrop-filter: blur(26px) saturate(190%);
   border-color: rgba(186, 218, 255, 0.24) !important;
@@ -480,9 +566,10 @@ html, body { overflow-x: clip; }
   :root[data-style="glass-dark"] .vdetail { background: rgba(12, 19, 34, 0.96) !important; }
 }
 
-:root[data-style="glass"] .card:hover,
+/* 仅可点击入口卡片保留 hover 上浮，避免数学成绩/表单大面板在输入时跳动 */
+:root[data-style="glass"] .cards .card:hover,
 :root[data-style="glass"] .mockpcard:hover,
-:root[data-style="glass-dark"] .card:hover,
+:root[data-style="glass-dark"] .cards .card:hover,
 :root[data-style="glass-dark"] .mockpcard:hover {
   transform: translateY(-3px);
   border-color: var(--accent) !important;
@@ -965,8 +1052,12 @@ html, body { overflow-x: clip; }
 }
 :root[data-style="dark"] .mock-stack-stage:hover > .ms-card[data-paper-hovered="true"],
 :root[data-style="dark"] .mock-stack-stage:hover > .ms-card:hover,
+:root[data-style="dark"] .mock-stack-stage:focus-within > .ms-card[data-paper-hovered="true"],
+:root[data-style="dark"] .mock-stack-stage.is-vol-hover > .ms-card[data-paper-hovered="true"],
 :root[data-style="glass-dark"] .mock-stack-stage:hover > .ms-card[data-paper-hovered="true"],
-:root[data-style="glass-dark"] .mock-stack-stage:hover > .ms-card:hover {
+:root[data-style="glass-dark"] .mock-stack-stage:hover > .ms-card:hover,
+:root[data-style="glass-dark"] .mock-stack-stage:focus-within > .ms-card[data-paper-hovered="true"],
+:root[data-style="glass-dark"] .mock-stack-stage.is-vol-hover > .ms-card[data-paper-hovered="true"] {
   box-shadow: 0 22px 40px rgba(0, 0, 0, .64), 0 6px 14px rgba(0, 0, 0, .38), inset 7px 0 var(--ms-spine);
 }
 :root[data-style="sage"] .mock-stack-stage {
