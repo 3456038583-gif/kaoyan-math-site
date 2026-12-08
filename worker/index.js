@@ -190,16 +190,42 @@ async function handleEmailLogin(request, env) {
 
   if (!isValidEmail(email) || !password) return json({ error: '请输入邮箱和密码' }, 400);
 
+  const ip = getClientIp(request);
+  const now = Date.now();
+  const windowStart = now - 15 * 60 * 1000;
+  try {
+    const failCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS cnt FROM verification_codes WHERE channel = 'login_fail' AND (target = ? OR ip = ?) AND created_at > ?"
+    ).bind(email, ip, windowStart).first();
+    if (failCount && Number(failCount.cnt) >= 10) {
+      return json({ error: '密码尝试次数过多，请 15 分钟后再试或使用验证码登录' }, 429);
+    }
+  } catch (_) {}
+
+  const recordLoginFailure = async () => {
+    try {
+      await env.DB.prepare(
+        "INSERT INTO verification_codes (id, channel, target, purpose, code_hash, expires_at, ip, created_at) VALUES (?, 'login_fail', ?, 'login', 'fail', ?, ?, ?)"
+      ).bind(crypto.randomUUID(), email, now + 15 * 60 * 1000, ip, now).run();
+    } catch (_) {}
+  };
+
   const row = await env.DB.prepare('SELECT id, password_hash FROM users WHERE email = ?').bind(email).first();
   if (!row || !row.password_hash) {
+    await recordLoginFailure();
     return json({ error: '邮箱或密码不正确（若曾使用第三方或验证码注册，请用对应方式登录）' }, 401);
   }
 
   const ok = await verifyPassword(password, row.password_hash);
-  if (!ok) return json({ error: '邮箱或密码不正确（若曾使用第三方或验证码注册，请用对应方式登录）' }, 401);
+  if (!ok) {
+    await recordLoginFailure();
+    return json({ error: '邮箱或密码不正确（若曾使用第三方或验证码注册，请用对应方式登录）' }, 401);
+  }
 
-  await env.DB.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?')
-    .bind(Date.now(), Date.now(), row.id).run();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').bind(now, now, row.id),
+    env.DB.prepare("DELETE FROM verification_codes WHERE channel = 'login_fail' AND target = ?").bind(email)
+  ]).catch(() => {});
 
   return createSessionResponse(request, env, row.id, 200);
 }
@@ -309,14 +335,22 @@ async function handleVerifyEmailCode(request, env) {
 
   const userId = crypto.randomUUID();
   const displayName = email.split('@')[0];
-  await env.DB.batch([
-    env.DB.prepare(
-      'INSERT INTO users (id, email, name, email_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, 1, ?, ?, ?)'
-    ).bind(userId, email, displayName, now, now, now),
-    env.DB.prepare(
-      'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(crypto.randomUUID(), userId, 'email', email, email, displayName, now)
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO users (id, email, name, email_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, 1, ?, ?, ?)'
+      ).bind(userId, email, displayName, now, now, now),
+      env.DB.prepare(
+        'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).bind(crypto.randomUUID(), userId, 'email', email, email, displayName, now)
+    ]);
+  } catch (err) {
+    if (String(err?.message || '').includes('UNIQUE')) {
+      const raced = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+      if (raced) return createSessionResponse(request, env, raced.id, 200);
+    }
+    throw err;
+  }
 
   return createSessionResponse(request, env, userId, 200);
 }
@@ -437,14 +471,22 @@ async function handleVerifyPhoneCode(request, env) {
 
   const userId = crypto.randomUUID();
   const displayName = maskPhone(phone);
-  await env.DB.batch([
-    env.DB.prepare(
-      'INSERT INTO users (id, phone, name, phone_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, 1, ?, ?, ?)'
-    ).bind(userId, phone, displayName, now, now, now),
-    env.DB.prepare(
-      'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).bind(crypto.randomUUID(), userId, 'phone', phone, displayName, now)
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO users (id, phone, name, phone_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, 1, ?, ?, ?)'
+      ).bind(userId, phone, displayName, now, now, now),
+      env.DB.prepare(
+        'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).bind(crypto.randomUUID(), userId, 'phone', phone, displayName, now)
+    ]);
+  } catch (err) {
+    if (String(err?.message || '').includes('UNIQUE')) {
+      const raced = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
+      if (raced) return createSessionResponse(request, env, raced.id, 200);
+    }
+    throw err;
+  }
 
   return createSessionResponse(request, env, userId, 200);
 }
@@ -663,15 +705,29 @@ async function resolveOrCreateOAuthUser(request, env, provider, profile) {
 
   // 创建新用户
   const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      'INSERT INTO users (id, email, name, avatar_url, email_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    ).bind(userId, profile.email || null, profile.name, profile.avatar, profile.email ? 1 : 0, now, now, now),
-    env.DB.prepare(
-      'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(crypto.randomUUID(), userId, provider, profile.providerUserId, profile.email || null, profile.name, now)
-  ]);
-  return { userId };
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO users (id, email, name, avatar_url, email_verified, created_at, updated_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      ).bind(userId, profile.email || null, profile.name, profile.avatar, profile.email ? 1 : 0, now, now, now),
+      env.DB.prepare(
+        'INSERT INTO auth_identities (id, user_id, provider, provider_user_id, provider_email, provider_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).bind(crypto.randomUUID(), userId, provider, profile.providerUserId, profile.email || null, profile.name, now)
+    ]);
+    return { userId };
+  } catch (err) {
+    if (String(err?.message || '').includes('UNIQUE')) {
+      const racedIdent = await env.DB.prepare(
+        'SELECT user_id FROM auth_identities WHERE provider = ? AND provider_user_id = ?'
+      ).bind(provider, profile.providerUserId).first();
+      if (racedIdent) return { userId: racedIdent.user_id };
+      if (profile.email) {
+        const racedEmail = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(profile.email).first();
+        if (racedEmail) return { userId: racedEmail.id };
+      }
+    }
+    throw err;
+  }
 }
 
 /* ─────────────────────────── 云端学习数据同步 ─────────────────────────── */
@@ -713,7 +769,10 @@ async function handleSyncPush(request, env) {
 
   const now = Date.now();
   const stmts = [];
+  const stmtKeys = [];
   const force = Boolean(body?.force);
+  const MAX_BATCH_BYTES = 4 * 1024 * 1024;
+  let totalBytes = 0;
 
   for (const it of rawItems) {
     const key = String(it?.key || '');
@@ -725,27 +784,53 @@ async function handleSyncPush(request, env) {
     if (val !== null && val.length > MAX_VAL_LEN) {
       return json({ error: `数据项 ${key} 体积超过限制` }, 413);
     }
+    totalBytes += key.length + (val ? val.length : 0);
+    if (totalBytes > MAX_BATCH_BYTES) {
+      return json({ error: '单次同步总数据量超过 4MB 限制' }, 413);
+    }
 
-    // 统一使用服务端时间戳 now 作为 updated_at 增量游标，避免客户端时钟偏差或防抖延迟导致其他设备永久漏拉
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO user_kv (user_id, storage_key, value, deleted, updated_at, version)
-         VALUES (?, ?, ?, ?, ?, 1)
-         ON CONFLICT(user_id, storage_key) DO UPDATE SET
-           value = excluded.value,
-           deleted = excluded.deleted,
-           updated_at = excluded.updated_at,
-           version = user_kv.version + 1`
-      ).bind(user.id, key, val, deleted, now)
-    );
+    const baseUpdatedAt = Number(it?.baseUpdatedAt || 0);
+    // 统一使用服务端时间戳 now 作为 updated_at 增量游标；非 force 且带 baseUpdatedAt 时防止旧离线设备覆盖云端新记录
+    if (!force && baseUpdatedAt > 0) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO user_kv (user_id, storage_key, value, deleted, updated_at, version)
+           VALUES (?, ?, ?, ?, ?, 1)
+           ON CONFLICT(user_id, storage_key) DO UPDATE SET
+             value = excluded.value,
+             deleted = excluded.deleted,
+             updated_at = excluded.updated_at,
+             version = user_kv.version + 1
+           WHERE user_kv.updated_at <= ?`
+        ).bind(user.id, key, val, deleted, now, baseUpdatedAt)
+      );
+    } else {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO user_kv (user_id, storage_key, value, deleted, updated_at, version)
+           VALUES (?, ?, ?, ?, ?, 1)
+           ON CONFLICT(user_id, storage_key) DO UPDATE SET
+             value = excluded.value,
+             deleted = excluded.deleted,
+             updated_at = excluded.updated_at,
+             version = user_kv.version + 1`
+        ).bind(user.id, key, val, deleted, now)
+      );
+    }
+    stmtKeys.push(key);
   }
 
   let saved = 0;
+  const conflicts = [];
   if (stmts.length) {
     const results = await env.DB.batch(stmts);
-    for (const r of results) saved += Number(r?.meta?.changes || 0);
+    for (let i = 0; i < results.length; i++) {
+      const ch = Number(results[i]?.meta?.changes || 0);
+      saved += ch;
+      if (ch === 0) conflicts.push(stmtKeys[i]);
+    }
   }
-  return json({ ok: true, serverTime: now, saved });
+  return json({ ok: true, serverTime: now, saved, conflicts });
 }
 
 function isAllowedStorageKey(key) {
@@ -789,9 +874,16 @@ async function getSessionUser(request, env) {
   const sidHash = await sha256Hex(sid);
   const now = Date.now();
   const sess = await env.DB.prepare(
-    'SELECT user_id, expires_at FROM sessions WHERE id = ?'
+    'SELECT user_id, expires_at, last_seen_at FROM sessions WHERE id = ?'
   ).bind(sidHash).first();
   if (!sess || sess.expires_at < now) return null;
+  // 活跃会话每超过 6 小时更新一次 last_seen_at，若剩余有效期不足一半则滑动续期
+  const lastSeen = Number(sess.last_seen_at || 0);
+  if (now - lastSeen > 6 * 3600 * 1000) {
+    const nextExp = (sess.expires_at - now < SESSION_TTL_MS / 2) ? (now + SESSION_TTL_MS) : sess.expires_at;
+    await env.DB.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?')
+      .bind(now, nextExp, sidHash).run().catch(() => {});
+  }
   return loadUserProfile(env, sess.user_id);
 }
 
@@ -893,9 +985,14 @@ function randomToken(bytes = 24) {
 }
 
 function randomDigits(len = 6) {
-  const arr = crypto.getRandomValues(new Uint8Array(len));
   let s = '';
-  for (let i = 0; i < len; i++) s += String(arr[i] % 10);
+  const buf = new Uint8Array(16);
+  while (s.length < len) {
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length && s.length < len; i++) {
+      if (buf[i] < 250) s += String(buf[i] % 10);
+    }
+  }
   return s;
 }
 
@@ -944,7 +1041,9 @@ function isAllowedMutationOrigin(request, url) {
   if (!origin) return true;
   if (origin === `${url.protocol}//${url.host}`) return true;
   try {
-    const h = new URL(origin).hostname.toLowerCase();
+    const u = new URL(origin);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
     return h === 'feikntn111.com' || h.endsWith('.feikntn111.com') || h === 'feikntn111.us.ci' || h.endsWith('.feikntn111.us.ci');
   } catch (_) {
     return false;

@@ -141,7 +141,7 @@
     var loc, rem;
     try { loc = JSON.parse(localRaw); rem = JSON.parse(remoteRaw); } catch (e) { return { value: remoteRaw, mergedChanged: false }; }
     if (Array.isArray(loc) && Array.isArray(rem)) {
-      if (key === 'kaoyanMath.wrong.v1') {
+      if (key === 'kaoyanMath.wrong.v1' || /^kaoyan-vocab\.(star|known)\./.test(key) || /^kaoyan/.test(key)) {
         var seen = {}, mergedArr = [];
         rem.concat(loc).forEach(function (x) {
           var id = (x && typeof x === 'object') ? (x.id || JSON.stringify(x)) : String(x);
@@ -176,12 +176,13 @@
 
   function pushBatches(items, opts) {
     opts = opts || {};
-    var CHUNK = 150;
+    var CHUNK = opts.keepalive ? 20 : 150;
     var chunks = [];
     for (var i = 0; i < items.length; i += CHUNK) {
       chunks.push(items.slice(i, i + CHUNK));
     }
-    var lastRes = { serverTime: Date.now(), saved: 0 };
+    var lastRes = { serverTime: Date.now(), saved: 0, conflicts: [] };
+    var allConflicts = [];
     return chunks.reduce(function (p, ch) {
       return p.then(function () {
         var payloadStr = JSON.stringify({ items: ch, force: Boolean(opts.force) });
@@ -191,9 +192,17 @@
           keepalive: useKeepalive,
           headers: { 'Content-Type': 'application/json' },
           body: payloadStr
-        }).then(function (r) { lastRes = r; });
+        }).then(function (r) {
+          lastRes = r || lastRes;
+          if (r && Array.isArray(r.conflicts) && r.conflicts.length) {
+            allConflicts = allConflicts.concat(r.conflicts);
+          }
+        });
       });
-    }, Promise.resolve()).then(function () { return lastRes; });
+    }, Promise.resolve()).then(function () {
+      lastRes.conflicts = allConflicts;
+      return lastRes;
+    });
   }
 
   function flushDirty(keepalive) {
@@ -201,20 +210,28 @@
     var keys = Object.keys(state.dirty);
     if (!keys.length) return Promise.resolve();
 
+    var baseTs = state.lastSyncAt || 0;
     var batch = [];
     keys.forEach(function (k) {
       var info = state.dirty[k];
       var val = info.deleted ? null : localStorage.getItem(k);
       if (!info.deleted && val === null) {
-        batch.push({ key: k, value: null, deleted: true, updatedAt: info.ts });
+        batch.push({ key: k, value: null, deleted: true, updatedAt: info.ts, baseUpdatedAt: baseTs });
       } else {
-        batch.push({ key: k, value: val, deleted: info.deleted, updatedAt: info.ts });
+        batch.push({ key: k, value: val, deleted: info.deleted, updatedAt: info.ts, baseUpdatedAt: baseTs });
       }
     });
     state.dirty = {};
     setSyncStatus('syncing');
 
-    return pushBatches(batch, { keepalive: keepalive }).then(function () {
+    return pushBatches(batch, { keepalive: keepalive }).then(function (pr) {
+      if (pr && pr.conflicts && pr.conflicts.length && !keepalive) {
+        // 云端已有更新版本：把冲突项重新标记并触发一次拉取合并，避免旧设备覆写云端新记录
+        pr.conflicts.forEach(function (ck) {
+          if (!state.dirty[ck]) state.dirty[ck] = { deleted: false, ts: Date.now() };
+        });
+        return syncPullAndMerge({ full: false, silentToast: true }).catch(function () {});
+      }
       // 不在这里推进 lastSyncAt（拉取游标），避免跳过其他设备在两次 pull 之间推送的更新
       setSyncStatus('ok');
     }).catch(function () {
@@ -255,7 +272,8 @@
                 changed++;
               }
             } else if (typeof it.value === 'string' && cur !== it.value) {
-              if (since === 0 && !options.cloudOverwrite && cur !== null) {
+              var shouldMerge = !options.cloudOverwrite && cur !== null && (since === 0 || Boolean(state.dirty[it.key]));
+              if (shouldMerge) {
                 var m = tryMergeStudyValue(it.key, cur, it.value);
                 if (m.value !== cur) {
                   rawSetItem.call(localStorage, it.key, m.value);
@@ -264,6 +282,7 @@
                 if (m.mergedChanged) {
                   toUpload.push({ key: it.key, value: m.value, deleted: false, updatedAt: now });
                 }
+                delete state.dirty[it.key];
               } else {
                 rawSetItem.call(localStorage, it.key, it.value);
                 changed++;
@@ -298,7 +317,7 @@
         };
 
         if (toUpload.length) {
-          return pushBatches(toUpload, { force: false })
+          return pushBatches(toUpload, { force: true })
             .then(function (pr) { return finish(pr.serverTime || res.serverTime, toUpload.length); });
         }
         return finish(res.serverTime, 0);
@@ -592,9 +611,11 @@
       modalMask.querySelector('#ky-logout-btn').addEventListener('click', function () {
         setProfBtnsDisabled(true);
         try { sessionStorage.removeItem(ME_CACHE_KEY); } catch (e) {}
+        try { rawRemoveItem.call(localStorage, META_KEY); } catch (e) {}
         api('/api/auth/logout', { method: 'POST' }).finally(function () {
           if (state.timer) { clearTimeout(state.timer); state.timer = null; }
           state.user = null;
+          state.lastSyncAt = 0;
           state.dirty = {};
           setSyncStatus('idle');
           updateAuthButton();
@@ -757,7 +778,7 @@
           try { sessionStorage.setItem(ME_CACHE_KEY, JSON.stringify({ t: Date.now(), user: res.user, providers: state.providers })); } catch (e) {}
           updateAuthButton();
           renderModal('登录成功，正在同步你的学习记录…', 'ok');
-          return syncPullAndMerge({ full: true, silentToast: true }).then(function (sr) {
+          syncPullAndMerge({ full: true, silentToast: true }).then(function (sr) {
             closeModal();
             if (sr.changed > 0) {
               showToast('登录成功，已同步云端 ' + sr.changed + ' 项记录', true);
@@ -766,9 +787,11 @@
             } else {
               showToast('登录成功，云同步已开启', false);
             }
+          }).catch(function (syncErr) {
+            setModalMsg('已登录，但首次云端同步失败：' + (syncErr && syncErr.message ? syncErr.message : '请稍后在账号面板手动同步'), 'err');
           });
         }).catch(function (err) {
-          if (submitBtn) submitBtn.disabled = false;
+          if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
           setModalMsg(err.message || '登录失败', 'err');
         });
       });

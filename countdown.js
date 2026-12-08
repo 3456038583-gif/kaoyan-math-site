@@ -65,12 +65,12 @@
 
   function isTrackedStudyKey(k) {
     if (!k || typeof k !== 'string' || k === LOG_KEY) return false;
-    if (k === 'kaoyanMath.scores.v1' || k === 'kaoyanMath.mock.v1' || k === 'kaoyanMath.wrong.v1' || k === 'kaoyanMath.notes.v1') return true;
+    if (k === 'kaoyanMath.scores.v1' || k === 'kaoyanMath.mocks.v1' || k === 'kaoyanMath.wrong.v1' || k === 'kaoyanMath.notes.v1') return true;
     if (k.indexOf('kaoyan-exam:') === 0 && k.indexOf('summary') < 0) return true;
+    if (k === 'kaoyan-writing.v1' || k === 'kaoyan-eng1-scores-v1' || k === 'kaoyan.essay.blank.v1') return true;
     if (k.indexOf('kaoyan-politics:') === 0 && k.indexOf('score') < 0) return true;
-    if (k.indexOf('kaoyan-jieti-') === 0) return true;
-    if (k.indexOf('kaoyan-vocab.') === 0 && k !== 'kaoyan-vocab.pos.v1') return true;
-    if (k.indexOf('kaoyan.eng.') === 0) return true;
+    if (k.indexOf('kaoyan-jieti-') === 0 && k !== 'kaoyan-jieti-nav.v1') return true;
+    if (k.indexOf('kaoyan-vocab.') === 0 && k !== 'kaoyan-vocab.pos.v1' && k.indexOf('.plan.') < 0 && k.indexOf('.days.') < 0) return true;
     return false;
   }
 
@@ -88,13 +88,13 @@
         var beforeN = countStudyItems(k, oldVal);
         var afterN = countStudyItems(k, String(v));
         var diff = afterN - beforeN;
-        // 新增条目按实际差值计入（单次上限 20 防导入异常），原地修改记 1 次练习
-        var delta = diff > 0 ? Math.min(20, diff) : (diff === 0 ? 1 : 0);
+        // 仅在新增条目时按实际差值计入（单次上限 20 防导入异常），避免实时编辑笔记/改选项虚增题数
+        var delta = diff > 0 ? Math.min(20, diff) : 0;
         if (delta > 0) addStudyLog(delta, 0);
       }
     };
 
-    // 2. 前台有效学习时长统计（每满 60 秒且 3 分钟内有交互，记 +1 分钟）
+    // 2. 前台有效学习时长统计（每满 60 秒且 3 分钟内有交互，且番茄钟未运行时记 +1 分钟，防与番茄钟双重计费）
     var isStandaloneMath = location.hostname.indexOf('math.') === 0;
     var isStudyPage = isStandaloneMath || /^\/(math|exam|english|politics|vocab|library)\b/.test(location.pathname);
     if (isStudyPage) {
@@ -105,7 +105,10 @@
       });
       setInterval(function () {
         if (document.visibilityState === 'visible' && (Date.now() - lastActive) < 180000) {
-          addStudyLog(0, 1);
+          var f = loadFocus();
+          if (!(f && f.running && f.endAt > Date.now())) {
+            addStudyLog(0, 1);
+          }
         }
       }, 60000);
     }
@@ -168,7 +171,8 @@
     el.setAttribute('aria-live', 'polite');
     el.textContent = text;
     document.body.appendChild(el);
-    setTimeout(function () { if (el.parentNode) el.remove(); }, ms || 2800);
+    var dur = (typeof ms === 'number' && ms > 0) ? ms : 2800;
+    setTimeout(function () { if (el.parentNode) el.remove(); }, dur);
   }
   window.__kyToast = showGlobalToast;
   function ensureThemeCSS() {
@@ -244,6 +248,14 @@
     if (diff <= 0) {
       numsRoot.innerHTML = '<span class="cd-done">已开考，稳住，能赢</span>';
       return false;
+    }
+    var now = new Date();
+    var sameDay = now.getFullYear() === TARGET.getFullYear() && now.getMonth() === TARGET.getMonth() && now.getDate() === TARGET.getDate();
+    if (sameDay) {
+      var hrs = Math.floor(diff / 3600000);
+      var mins = Math.max(1, Math.ceil((diff % 3600000) / 60000));
+      numsRoot.innerHTML = '<span class="cd-d">' + (hrs > 0 ? (hrs + '时' + mins + '分') : (mins + '分')) + '</span><span class="cd-unit">后开考</span>';
+      return true;
     }
     var day = Math.ceil(diff / 86400000);
     var dEl = document.getElementById('cd-d');
@@ -347,16 +359,37 @@
         tickTimer = null;
       }
     }
+    var settlePending = false;
+    function settleFocusIfNeeded(expectedEndAt) {
+      settlePending = false;
+      var latest = loadFocus();
+      // 防止多标签页重复结算与重复响铃
+      if (!latest.running || latest.endAt !== expectedEndAt) {
+        state = latest;
+        renderFocus();
+        return;
+      }
+      state = { mins: latest.mins, rem: 0, running: false, endAt: 0, settledEndAt: expectedEndAt };
+      saveFocus(state);
+      addStudyLog(0, Math.max(1, Math.round(Number(state.mins) || 25)));
+      chime();
+      showGlobalToast('专注计时完成（' + state.mins + ' 分钟），已计入学习时长！', 5000);
+      renderFocus();
+    }
     function renderFocus() {
       var r = getRem();
       if (state.running && r <= 0) {
-        state.running = false;
-        state.rem = 0;
-        state.endAt = 0;
-        saveFocus(state);
-        addStudyLog(0, Math.max(1, Math.round(Number(state.mins) || 25)));
-        chime();
-        showGlobalToast('专注计时完成（' + state.mins + ' 分钟），已计入学习时长！', 5000);
+        var expEnd = state.endAt;
+        if (!settlePending) {
+          settlePending = true;
+          // 前台可见页立刻结算；后台页延迟 300ms 复查 localStorage 避免多标签双响
+          if (document.visibilityState === 'visible') {
+            settleFocusIfNeeded(expEnd);
+            return;
+          } else {
+            setTimeout(function () { settleFocusIfNeeded(expEnd); }, 300);
+          }
+        }
       }
       var formatted = fmtSec(r);
       timeEl.textContent = formatted;
@@ -373,6 +406,14 @@
       }
       syncTicker();
     }
+    function openFocusPanel() {
+      var tp = document.getElementById('ky-pop');
+      if (tp) tp.hidden = true;
+      var rect = fbtn.getBoundingClientRect();
+      pop.style.top = Math.max(40, Math.min(window.innerHeight - 260, rect.bottom + 8)) + 'px';
+      pop.hidden = false;
+    }
+    window.__kyOpenFocus = openFocusPanel;
     function toggleFocus() {
       if (state.running) {
         state.rem = getRem();
@@ -386,7 +427,8 @@
       saveFocus(state);
       renderFocus();
     }
-    window.__kyToggleFocus = function () {
+    window.__kyToggleFocus = function (openPanelOnly) {
+      if (openPanelOnly === true) { openFocusPanel(); return; }
       toggleFocus();
       showGlobalToast(state.running ? '专注计时已开始（' + fmtSec(getRem()) + '）' : '专注计时已暂停');
     };
@@ -430,11 +472,11 @@
       var tp = document.getElementById('ky-pop');
       if (tp) tp.hidden = true;
       var rect = fbtn.getBoundingClientRect();
-      pop.style.top = Math.max(40, rect.bottom + 8) + 'px';
+      pop.style.top = Math.max(40, Math.min(Math.max(40, window.innerHeight - 260), rect.bottom + 8)) + 'px';
       pop.hidden = !pop.hidden;
     });
     document.addEventListener('click', function (e) {
-      if (!pop.hidden && !pop.contains(e.target) && e.target !== fbtn) pop.hidden = true;
+      if (!pop.hidden && !pop.contains(e.target) && !fbtn.contains(e.target)) pop.hidden = true;
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !pop.hidden) pop.hidden = true;
@@ -539,7 +581,7 @@
       var fp = document.getElementById('ky-fpop');
       if (fp) fp.hidden = true;
       var r = themeBtn.getBoundingClientRect();
-      pop.style.top = Math.min(window.innerHeight - 280, Math.max(48, r.bottom + 8)) + 'px';
+      pop.style.top = Math.max(12, Math.min(Math.max(12, window.innerHeight - 280), Math.max(48, r.bottom + 8))) + 'px';
       pop.hidden = !pop.hidden;
     });
     document.addEventListener('click', function (e) {
@@ -666,6 +708,8 @@
       if (fp) fp.hidden = true;
       var am = document.getElementById('ky-auth-mask');
       if (am) am.hidden = true;
+      var fm = document.getElementById('fortuneModal');
+      if (fm && !fm.hidden) fm.hidden = true;
       mask.hidden = false;
       qIn.value = '';
       curIdx = 0;
@@ -747,11 +791,19 @@
     document.body.insertBefore(bar, document.body.firstChild);
     var nums = document.getElementById('cd-nums');
     if (nums) {
-      tickCountdown(nums);
-      setInterval(function () { tickCountdown(nums); }, 60000);
-      document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) tickCountdown(nums);
-      });
+      var cdTimer = null;
+      var runTick = function () {
+        if (!tickCountdown(nums) && cdTimer) {
+          clearInterval(cdTimer);
+          cdTimer = null;
+        }
+      };
+      if (tickCountdown(nums)) {
+        cdTimer = setInterval(runTick, 60000);
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) runTick();
+        });
+      }
     }
     initFocus();
     initToolbarAndPalette();

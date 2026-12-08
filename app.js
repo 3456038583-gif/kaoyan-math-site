@@ -50,7 +50,10 @@
   }
   const needMockData = () => state.view === 'mock'
     || (state.view === 'wrong' && [...WRONG].some(k => isMockYear(Number(k.split('-')[0]))));
-  const isAllChoiceMock = year => !!(typeof MOCK_PAPERS !== 'undefined' && MOCK_PAPERS[year] && MOCK_PAPERS[year].allChoice);
+  // 崔命卷六（3461/3462/3463）将填空改为选择，静态兜底确保 mockdata.js 懒加载前 loadScores() 不会把第 17 题 11 分截断为 10 分
+  const ALL_CHOICE_MOCK_YEARS = new Set([3461, 3462, 3463]);
+  const isAllChoiceMock = year => ALL_CHOICE_MOCK_YEARS.has(year)
+    || !!(typeof MOCK_PAPERS !== 'undefined' && MOCK_PAPERS[year] && MOCK_PAPERS[year].allChoice);
   // 2021 年起题型改革：10 选择 + 6 填空 + 6 解答，共 22 题；部分模拟卷（如崔命卷六）将填空改成了选择（16 选择 + 6 解答）
   const groupsFor = year => isAllChoiceMock(year)
     ? [
@@ -687,7 +690,7 @@
       .replace(DISPLAY_INT, '\\displaystyle{\\textstyle\\$1$2}')
       .replace(LIMIT_OPS, '\\$1\\limits_')
       .replace(FIG_RE, (_, src) => {
-        tags.push(`<img class="qfig" src="/${src.trim().replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" alt="题图">`);
+        tags.push(`<img class="qfig" src="/${src.trim().replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" alt="题图" loading="lazy" onerror="this.hidden=true">`);
         return '\u0000' + (tags.length - 1) + '\u0001';
       })
       .replace(TBL_RE, (_, body) => { tags.push(buildTable(body)); return '\u0000' + (tags.length - 1) + '\u0001'; })
@@ -965,6 +968,7 @@
     if (t && t.at) pauseTimer(key); else startTimer(key);
   };
   setInterval(() => {
+    if (!Object.values(TIMERS).some(t => t && t.at)) return;
     if (!appEl.querySelector('[data-timer], [data-scorefloat], [data-mock-time]')) return;
     paintTimers();
   }, 1000);
@@ -1007,7 +1011,7 @@
     const v = rec ? rec.big[q.n] : undefined;
     return `<span class="qscore" title="第 ${q.n} 题得分，与顶部「我的成绩」同步">
       <span class="qscore-lab">得分</span>
-      <input type="number" inputmode="decimal" min="0" max="${max}" step="0.5" placeholder="—" value="${v === undefined ? '' : fmtScore(v)}" data-qbig="${year},${subject},${q.n}" aria-label="第 ${q.n} 题得分，满分 ${max} 分">
+      <input class="${v !== undefined ? 'has-val' : ''}" type="number" inputmode="decimal" min="0" max="${max}" step="0.5" placeholder="—" value="${v === undefined ? '' : fmtScore(v)}" data-qbig="${year},${subject},${q.n}" aria-label="第 ${q.n} 题得分，满分 ${max} 分">
       <span class="qscore-max">/ ${max}</span>
     </span>`;
   }
@@ -1105,9 +1109,11 @@
         <p class="scsum">已填 <b data-score-set="big">${c.big.set}</b> / ${c.big.count} 题 · 大题 <b data-score-sum="big">${fmtScore(c.big.score)}</b> / ${c.big.max}</p>
       </div>
       <div class="scorefoot">
-        <span>点题号标记做对，再点一次标记做错；同题分数和用时都会自动同步到其他科目。「全选」和「大题全满分」只补齐未记录的部分，不会覆盖已填分数。未标记／未填写的题目按 0 分计。</span>
+        <span>${isMockYear(year)
+          ? '点题号标记做对，再点一次标记做错。「全选」和「大题全满分」只补齐未记录的部分，不会覆盖已填分数。未标记／未填写的题目按 0 分计。'
+          : '点题号标记做对，再点一次标记做错；同题分数和用时都会自动同步到其他科目。「全选」和「大题全满分」只补齐未记录的部分，不会覆盖已填分数。未标记／未填写的题目按 0 分计。'}</span>
         <div class="scorefoot-btns">
-          <button class="minibtn" type="button" data-score-sync title="同题已自动同步；这个按钮用于补齐以前留下的旧记录">补齐同题分数</button>
+          ${isMockYear(year) ? '' : '<button class="minibtn" type="button" data-score-sync title="同题已自动同步；这个按钮用于补齐以前留下的旧记录">补齐同题分数</button>'}
           <button class="minibtn danger" type="button" data-score-reset>清空本卷成绩</button>
         </div>
         <span class="scorestatus" data-score-status></span>
@@ -1145,6 +1151,8 @@
     put('[data-score-sum="sel"]', fmtScore(c.sel.score));
     put('[data-score-correct]', c.sel.correct);
     card.classList.toggle('has-score', c.hasAny);
+    const heroSc = appEl.querySelector('[data-mock-hero-score]');
+    if (heroSc) heroSc.textContent = fmtScore(c.total.score);
     updateFloatScore(year, subject, c);
   }
 
@@ -1185,7 +1193,7 @@
       `<em class="sf-t"${kind ? ` data-sf-t="${kind}"` : ''}>${kind ? fmtClock(floatTimeOf(year, subject, kind)) : ''}</em></div>`;
     return `<div class="sf-top"><span>本卷得分</span><b data-sf="total">${fmtScore(c.total.score)}</b><i>/ ${c.total.max}</i></div>` +
       row('选择题', 'choice', c.choice.score, c.choice.max) +
-      row('填空题', 'fill', c.fill.score, c.fill.max) +
+      (c.fill.max > 0 ? row('填空题', 'fill', c.fill.score, c.fill.max) : '') +
       row('选填', 'sel', c.sel.score, c.sel.max, 'sel') +
       row('大题', 'big', c.big.score, c.big.max, 'big') +
       `<div class="sf-line sf-sc"><span>用时</span><b data-sf="time">${fmtClock(timerSum(paperKey(year, subject)))}</b><em class="sf-t"></em></div>` +
@@ -1776,7 +1784,7 @@
         <div class="ms-a4-sub">${esc(headTitle)}</div>
         <div class="ms-a4-subj">${SUBJ_CN_PAREN[meta.subject] || SUBJ[meta.subject]}</div>
       </div>
-      <div class="ms-a4-sec"><b>一、选择题</b><span>本题共 10 小题，每小题 5 分，共 50 分。在每小题给出的四个选项中，只有一项符合题目要求。</span></div>
+      <div class="ms-a4-sec"><b>一、选择题</b><span>${meta.allChoice ? '本题共 16 小题，每小题 5 分，共 80 分。在每小题给出的四个选项中，只有一项符合题目要求。' : '本题共 10 小题，每小题 5 分，共 50 分。在每小题给出的四个选项中，只有一项符合题目要求。'}</span></div>
       <div class="ms-a4-body">${body}</div>
       <div class="ms-a4-foot">第 1 页，共 4 页</div>
     </div>`;
@@ -2091,11 +2099,11 @@
           score: true,
           pdf: meta.pdfPaper ? {
             paper: meta.pdfPaper,
-            sol: meta.pdfSol || meta.pdfPaper,
+            sol: meta.pdfSol || '',
             paperTitle: `${meta.name} 试卷`,
             solTitle: `${meta.name} 解析`,
             paperLabel: '试卷 PDF',
-            solLabel: meta.pdfSol ? '解析 PDF' : '试卷 PDF'
+            solLabel: '解析 PDF'
           } : null
         })).join('')}
       </section>`;
@@ -2113,7 +2121,7 @@
         <div>
           <p class="kicker">${esc(meta.setName || meta.set)} · ${SUBJ[subject]}</p>
           <h2>${esc(meta.name)}</h2>
-          <p class="meta">${paper.length} 题 · 满分 150 分${meta.time ? ` · 建议 <b>${meta.time} 分钟</b>` : ''} · 当前得分 <b>${fmtScore(c.total.score)}</b> / 150</p>
+          <p class="meta">${paper.length} 题 · 满分 150 分${meta.time ? ` · 建议 <b>${meta.time} 分钟</b>` : ''} · 当前得分 <b data-mock-hero-score>${fmtScore(c.total.score)}</b> / 150</p>
           <div class="herotimer">${allTimer}</div>
         </div>
         <div class="pdfbtns">
@@ -2265,10 +2273,12 @@
           `<div class="opt${bigOpt(t) ? ' big' : ''}"><span class="ol">${'ABCD'[i]}</span><span>${safe(t)}</span></div>`).join('')}</div>`
       : '';
     const pdfBtns = opts.pdf
-      ? `<button class="minilink" type="button" data-pdf="${opts.pdf.paper}" data-pdf-title="${opts.pdf.paperTitle}">${opts.pdf.paperLabel || '做题本 PDF'}</button>
-        <button class="minilink" type="button" data-pdf="${opts.pdf.sol}" data-pdf-title="${opts.pdf.solTitle}">${opts.pdf.solLabel || '做题本解析'}</button>`
-      : `<button class="minilink" type="button" data-pdf="${paperPath(year, subject, 'paper')}" data-pdf-title="${year} 年${SUBJ[subject]}试卷">试卷 PDF</button>
-        <button class="minilink" type="button" data-pdf="${paperPath(year, subject, 'sol')}" data-pdf-title="${year} 年${SUBJ[subject]}解析">解析 PDF</button>`;
+      ? `${opts.pdf.paper ? `<button class="minilink" type="button" data-pdf="${opts.pdf.paper}" data-pdf-title="${opts.pdf.paperTitle}">${opts.pdf.paperLabel || '做题本 PDF'}</button>` : ''}
+        ${opts.pdf.sol ? `<button class="minilink" type="button" data-pdf="${opts.pdf.sol}" data-pdf-title="${opts.pdf.solTitle}">${opts.pdf.solLabel || '做题本解析'}</button>` : ''}`
+      : isMockYear(year)
+        ? ''
+        : `<button class="minilink" type="button" data-pdf="${paperPath(year, subject, 'paper')}" data-pdf-title="${year} 年${SUBJ[subject]}试卷">试卷 PDF</button>
+          <button class="minilink" type="button" data-pdf="${paperPath(year, subject, 'sol')}" data-pdf-title="${year} 年${SUBJ[subject]}解析">解析 PDF</button>`;
     // 原卷定位：可以只给一处，也可以给一串（重点题里同一道题常出现在数一/数二/数三里），
     // 每处一个按钮，点了直接跳到那道题在原卷的位置
     const originList = Array.isArray(opts.origin)
@@ -2777,7 +2787,7 @@
           <p class="kicker">错题本</p>
           <h2>我的错题本</h2>
           <p class="meta">${entries.length
-            ? `共 <b>${entries.length}</b> 题 · 覆盖 <b>${new Set(entries.map(e => e[0])).size}</b> 份卷 · 数一 ${entries.filter(e => e[1] === 1).length} · 数二 ${entries.filter(e => e[1] === 2).length} · 数三 ${entries.filter(e => e[1] === 3).length}`
+            ? `共 <b>${entries.length}</b> 题 · 覆盖 <b>${new Set(entries.map(e => `${e[0]}-${e[1]}`)).size}</b> 份卷 · 数一 ${entries.filter(e => e[1] === 1).length} · 数二 ${entries.filter(e => e[1] === 2).length} · 数三 ${entries.filter(e => e[1] === 3).length}`
             : '在任意题目卡片点「加入错题本」，这里就会自动归档'}</p>
         </div>
         ${entries.length ? `<div class="pdfbtns">
@@ -2800,11 +2810,20 @@
 
     const sections = [...byGroup.entries()].map(([k, nums]) => {
       const [year, subject] = k.split('-').map(Number);
+      const mp = mockPaperMeta(year, subject);
+      const mockPdf = mp && mp.pdfPaper ? {
+        paper: mp.pdfPaper,
+        sol: mp.pdfSol || '',
+        paperTitle: `${mp.name} 试卷`,
+        solTitle: `${mp.name} 解析`,
+        paperLabel: '试卷 PDF',
+        solLabel: '解析 PDF'
+      } : null;
       return `<section class="qgroup">
         <div class="qgroup-head"><h3>${paperLabel(year, subject)}</h3><span>${nums.length} 题</span></div>
         ${nums.map(n => {
           const q = getQ(year, subject, n);
-          return q ? renderCard(q, subject, year, { origin: true }) : '';
+          return q ? renderCard(q, subject, year, { origin: true, pdf: mockPdf }) : '';
         }).join('')}
       </section>`;
     }).join('');
@@ -3298,7 +3317,7 @@
   const cacheKeyOf = () => state.view === 'stats'
     ? `stats|${state.statsSubject}|${statsChartWidth()}`
     : state.view === 'mock'
-      ? `mock|${state.mockSubject}|${state.paper}`
+      ? `mock|${state.mockSubject}|${state.paper}|${state.paper ? '' : `${state.mockSet || 'all'}|${state.mockTodo ? 1 : 0}`}`
       : state.view === 'supp'
         ? `supp|${state.year}|${state.suppSubject || 1}`
         : `${state.view}|${state.year}`;
@@ -3346,13 +3365,22 @@
     // 模拟卷题库按需加载，加载完再真正渲染一次
     if (needMockData() && typeof MOCK_PAPERS === 'undefined') {
       document.documentElement.dataset.loading = 'true';
+      if (state.view === 'mock') {
+        appEl.innerHTML = `<div class="card empty" style="padding:36px 20px">正在加载 80 套模拟卷题库（约 2.5 MB），请稍候…</div>`;
+      }
       // 题库到位后重新走一遍 render()：错题本里可能还有真题年份要加载
       ensureMockData().then(() => {
         document.documentElement.dataset.loading = '';
         if (token === renderToken) render();
       }, () => {
         document.documentElement.dataset.loading = '';
-        if (token === renderToken) render();
+        if (token !== renderToken) return;
+        if (state.view === 'mock') {
+          appEl.innerHTML = `<div class="card empty">模拟卷题库加载失败，请检查网络后重试。<div style="margin-top:14px"><button class="btn primary" type="button" data-retry-render>重新加载</button></div></div>`;
+        } else {
+          // 错题本降级：仅加载已存在的真题年份，不进入死循环
+          renderNow();
+        }
       });
       return;
     }
@@ -3407,11 +3435,22 @@
     reconcileLoadedScores();
     reconcileLoadedTimers();
     const cacheKey = cacheKeyOf();
-    const cachedNodes = VIEW_CACHE.get(cacheKey);
-    if (cachedNodes) {
+    const cached = VIEW_CACHE.get(cacheKey);
+    if (cached) {
       VIEW_CACHE.delete(cacheKey);      // 挪到队尾，LRU 淘汰最久未用的
-      VIEW_CACHE.set(cacheKey, cachedNodes);
-      appEl.replaceChildren(...cachedNodes);
+      VIEW_CACHE.set(cacheKey, cached);
+      const nodes = Array.isArray(cached) ? cached : cached.nodes;
+      PAGE_ITEMS = Array.isArray(cached) ? [] : cached.pageItems.slice();
+      appEl.replaceChildren(...nodes);
+      // 同步可能在其他视图被修改的全局 UI 状态（防剧透 / 成绩面板折叠）
+      const folded = panelFolded();
+      appEl.querySelectorAll('.scorecard[data-scorecard]').forEach(sc => {
+        sc.classList.toggle('is-folded', folded);
+        const btn = sc.querySelector('[data-panel-toggle]');
+        if (btn) btn.setAttribute('aria-expanded', String(!folded));
+      });
+      const emOn = isExamMode();
+      appEl.querySelectorAll('[data-exam-toggle]').forEach(b => b.setAttribute('aria-pressed', String(emOn)));
     } else {
       const subject = SUBJ_VIEW[state.view];
       if (subject) appEl.innerHTML = subjectHTML(subject);
@@ -3421,7 +3460,7 @@
       else if (state.view === 'mock') appEl.innerHTML = state.paper ? mockPaperHTML(state.paper, state.mockSubject) : mockHTML();
       else appEl.innerHTML = suppHTML();
       renderMath();
-      VIEW_CACHE.set(cacheKey, [...appEl.childNodes]);
+      VIEW_CACHE.set(cacheKey, { nodes: [...appEl.childNodes], pageItems: PAGE_ITEMS.slice() });
       if (VIEW_CACHE.size > VIEW_CACHE_MAX) VIEW_CACHE.delete(VIEW_CACHE.keys().next().value);
     }
     applyFilter();
@@ -3688,11 +3727,16 @@
       return;
     }
 
-    // 题号快速跳转
+    // 题号快速跳转（若目标题被当前筛选隐藏，自动放开筛选再滚动）
     const qj = e.target.closest('[data-qjump]');
     if (qj) {
       const el = document.getElementById(qj.dataset.qjump);
       if (el) {
+        if (el.hidden && SUBJ_VIEW[state.view]) {
+          state.level = 'all';
+          state.keyOnly = false;
+          applyFilter();
+        }
         const cards = [...appEl.querySelectorAll('.qcard')].filter(c => c.offsetParent !== null);
         const idx = cards.indexOf(el);
         if (idx >= 0) kbIdx = idx;
@@ -3701,6 +3745,11 @@
         el.classList.add('kb-focus');
         setTimeout(() => el.classList.remove('kb-focus'), 1600);
       }
+      return;
+    }
+
+    if (e.target.closest('[data-retry-render]')) {
+      render();
       return;
     }
 
@@ -3820,6 +3869,12 @@
       const ctx = mockFromEl(mockDelete);
       if (!ctx || !ctx.mock) return;
       if (!window.confirm(`删除模拟卷「${ctx.mock.name}」？该卷的所有分数会一并删除，此操作不可撤销。`)) return;
+      const delPrefix = `mock:${ctx.mock.id}|`;
+      let timerCleaned = false;
+      for (const tk of Object.keys(TIMERS)) {
+        if (tk.startsWith(delPrefix)) { delete TIMERS[tk]; timerCleaned = true; }
+      }
+      if (timerCleaned) saveTimers();
       const idx = MOCKS.indexOf(ctx.mock);
       if (idx >= 0) MOCKS.splice(idx, 1);
       saveMocks();
@@ -3855,7 +3910,14 @@
       const fb = sfJump.closest('[data-scorefloat]');
       if (fb) {
         const el = document.getElementById(`q-${fb.dataset.year}-${fb.dataset.subject}-${sfJump.dataset.sfJump}`);
-        if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (el) {
+          if (el.hidden && SUBJ_VIEW[state.view]) {
+            state.level = 'all';
+            state.keyOnly = false;
+            applyFilter();
+          }
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
       }
       return;
     }
@@ -4342,6 +4404,10 @@
       const cur = SUBJ_VIEW[state.view];
       if (cur) state.statsSubject = cur;
     }
+    if (btn.dataset.view === 'supp') {
+      const cur = SUBJ_VIEW[state.view];
+      if (cur) state.suppSubject = cur;
+    }
     if (btn.dataset.view === 'mock') {
       const cur = SUBJ_VIEW[state.view];
       if (cur) state.mockSubject = cur;
@@ -4738,9 +4804,21 @@
 
   /* ── 启动：显式网址参数优先，其次恢复上次位置 ── */
   const params = new URLSearchParams(location.search);
-  // 数学站被总库叫来取数据：打包后跳回总库，片段不会被发到服务器
+  // 数学站被总库叫来取数据：仅允许白名单同源/自站域名，防开放重定向外泄学习数据
+  const isTrustedPullOrigin = rawUrl => {
+    try {
+      const u = new URL(rawUrl);
+      const h = u.hostname.toLowerCase();
+      if (u.origin === location.origin) return true;
+      if (h === 'localhost' || h === '127.0.0.1') return u.protocol === 'http:' || u.protocol === 'https:';
+      return u.protocol === 'https:' && (
+        h === 'feikntn111.com' || h.endsWith('.feikntn111.com') ||
+        h === 'feikntn111.us.ci' || h.endsWith('.feikntn111.us.ci')
+      );
+    } catch (_) { return false; }
+  };
   const pullTo = params.get('pullTo');
-  if (pullTo && /^https?:\/\//i.test(pullTo)) {
+  if (pullTo && isTrustedPullOrigin(pullTo)) {
     location.replace(pullTo.replace(/#.*$/, '') + '#sync=' + encodeURIComponent(b64encode(JSON.stringify(syncEnvelope()))));
     return;
   }
@@ -4801,7 +4879,7 @@
     // 若有弹窗打开则不触发切题快捷键
     if (
       (zoomEl && !zoomEl.hidden) ||
-      document.querySelector('#pdfsheet:not([hidden]), #ky-cmd-mask:not([hidden]), #ky-auth-mask:not([hidden])')
+      document.querySelector('#pdfsheet:not([hidden]), #ky-cmd-mask:not([hidden]), #ky-auth-mask:not([hidden]), #ky-pop:not([hidden]), #ky-fpop:not([hidden]), .subjdrop-menu:not([hidden])')
     ) return;
     const k = e.key.toLowerCase();
     if (k === 'e' && appEl.querySelector('[data-exam-toggle]')) {

@@ -1,35 +1,55 @@
-# 原卷 PDF 与 KaTeX 体积大且几乎不变，交给浏览器长期缓存
-/pdfs/mock/*
-  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
-  X-Robots-Tag: noindex, nofollow
+# 全站基础安全响应头
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
 
+# 公共脚本与样式默认缓存：5 分钟 + 24 小时后台静默更新
+/*.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/*.css
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+# 题库数据：缓存 1 天 + 后台静默更新 7 天
+/mockdata.js
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/data*.js
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/meta*.js
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/keymap.js
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/supp.js
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# 原卷 PDF 与 KaTeX 长期缓存
 /pdfs/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
   X-Robots-Tag: noindex, nofollow
 
+# 模拟卷单套 PDF 覆盖 immutable，7 天有效
+/pdfs/mock/*
+  ! Cache-Control
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+  X-Robots-Tag: noindex, nofollow
+
 /vendor/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
 /figs/*
   Cache-Control: public, max-age=604800, stale-while-revalidate=86400
 
-/mockdata.js
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/data*.js
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/meta*.js
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/keymap.js
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/supp.js
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/*.js
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
-
-/*.css
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+/img/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
