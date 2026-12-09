@@ -221,6 +221,10 @@
       + '-webkit-font-smoothing:antialiased;}'
       + '.cd-in{max-width:1360px;margin:0 auto;padding:8px 16px;'
       + 'display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;}'
+      + '.cd-main{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;min-width:0;}'
+      + '.cd-in.cd-has-tools{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:12px;row-gap:6px;}'
+      + '.cd-in.cd-has-tools .cd-main{grid-column:2;justify-self:center;}'
+      + '.cd-in.cd-has-tools .ky-tools{grid-column:3;justify-self:end;margin-left:0;}'
       + '.cd-tag{display:inline-flex;align-items:center;gap:6px;'
       + 'font-family:var(--serif,"Noto Serif SC","Songti SC",serif);'
       + 'font-size:13px;font-weight:700;color:var(--ink,#141414);}'
@@ -233,8 +237,14 @@
       + 'font-size:12px;color:var(--muted,#555555);}'
       + '.cd-sep{width:1px;height:12px;background:var(--line,#dfdfd9);display:inline-block;}'
       + '.cd-done{color:var(--accent,#1b736c);font-family:var(--mono,monospace);font-weight:600;}'
+      + '@media (max-width:1020px){'
+      + '.cd-in.cd-has-tools{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 12px;}'
+      + '.cd-in.cd-has-tools .cd-main{grid-column:auto;justify-self:auto;}'
+      + '.cd-in.cd-has-tools .ky-tools{grid-column:auto;justify-self:auto;margin-left:0;}'
+      + '}'
       + '@media (max-width:640px){'
       + '.cd-in{padding:6px 12px;gap:8px;font-size:12px;}'
+      + '.cd-main{gap:8px;}'
       + '.cd-date{display:none;}.cd-sep{display:none;}'
       + '.cd-d{font-size:15px;}'
       + '}'
@@ -251,6 +261,7 @@
     bar.setAttribute('role', 'status');
     bar.innerHTML = ''
       + '<div class="cd-in">'
+      + '<div class="cd-main">'
       + '<span class="cd-tag">' + LABEL + '倒计时</span>'
       + '<span class="cd-nums" id="cd-nums">'
       + '<span class="cd-d" id="cd-d">--</span><span class="cd-unit">天</span>'
@@ -260,6 +271,7 @@
       + '<span class="cd-focus-wrap">'
       + '<button type="button" class="cd-focus-btn" id="ky-fbtn" title="专注番茄钟 / 模考计时器"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.5V8.5L10 9.8M6 1.5h4" stroke-linecap="round"/></svg>专注</button>'
       + '</span>'
+      + '</div>'
       + '</div>';
     return bar;
   }
@@ -594,7 +606,7 @@
     } else {
       var cdIn = document.querySelector('.cd-bar .cd-in');
       if (cdIn) {
-        tools.style.cssText = 'margin-left:auto;';
+        cdIn.classList.add('cd-has-tools');
         cdIn.appendChild(tools);
       } else {
         tools.style.cssText = 'position:fixed;top:12px;right:14px;z-index:90;';
