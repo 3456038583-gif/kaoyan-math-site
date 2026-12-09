@@ -2756,7 +2756,7 @@
   function paintYearMarks() {
     const subject = SUBJ_VIEW[state.view];
     const pageMode = state.view === 'key' || state.view === 'supp';
-    const pageLabel = state.view === 'supp' ? '补充真题' : '重点题';
+    const pageLabel = state.view === 'supp' ? '真题互刷' : '重点题';
     yearsEl.querySelectorAll('.year').forEach(b => {
       const st = b.querySelector('.y-st');
       if (!st) return;
@@ -3067,8 +3067,8 @@
     const suppPdf = {
       paper: files.paper,
       sol: files.sol,
-      paperTitle: `${year} 年${name}补充真题做题本`,
-      solTitle: `${year} 年${name}补充真题解析`
+      paperTitle: `${year} 年${name}真题互刷做题本`,
+      solTitle: `${year} 年${name}真题互刷解析`
     };
 
     const table = groups.map(g => {
@@ -3103,29 +3103,29 @@
 
     return `<header class="yearhero">
         <div>
-          <p class="kicker">补充真题 · ${SUBJ[subj]} · ${year}</p>
-          <h2>${year} 年${name}补充真题</h2>
-          <p class="meta">${froms.length ? `从${froms.join('、')}试卷中筛选的${name}可做题` : `${name}补充题整理中`} · 共 <b>${total}</b> 题</p>
+          <p class="kicker">真题互刷 · ${SUBJ[subj]} · ${year}</p>
+          <h2>${year} 年${name}真题互刷</h2>
+          <p class="meta">${froms.length ? `从${froms.join('、')}试卷中筛选的${name}可做题` : `${name}真题互刷整理中`} · 共 <b>${total}</b> 题</p>
         </div>
         <div class="pdfbtns">
-          <button class="btn primary" type="button" data-pdf="${files.paper}" data-pdf-title="数学（${['', '一', '二', '三'][subj]}）补充真题做题本">
+          <button class="btn primary" type="button" data-pdf="${files.paper}" data-pdf-title="数学（${['', '一', '二', '三'][subj]}）真题互刷做题本">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/><path d="M6 9h4M6 11.5h4"/></svg>做题本 PDF</button>
-          <button class="btn" type="button" data-pdf="${files.sol}" data-pdf-title="数学（${['', '一', '二', '三'][subj]}）补充真题解析">解析 PDF</button>
+          <button class="btn" type="button" data-pdf="${files.sol}" data-pdf-title="数学（${['', '一', '二', '三'][subj]}）真题互刷解析">解析 PDF</button>
         </div>
       </header>
       <div class="card supp-intro">
-        <p><b>怎么用：</b>${name}考生在刷完${name}真题后，可把${froms.join('、')}中符合${name}大纲的题目当作额外练习。这里按年份把补充题对照回原卷题号，并逐题列出题干、答案与解析。</p>
+        <p><b>怎么用：</b>${name}考生在刷完${name}真题后，可把${froms.join('、')}中符合${name}大纲的题目当作额外练习。这里按年份把互刷真题对照回原卷题号，并逐题列出题干、答案与解析。</p>
         <p>点击对照表中的题号，可直接定位到下方对应题目；每题右下角的「原卷定位」会跳回该题在${froms.join('／')}真题页的位置。</p>
         <p>每题上限的「✓ / ✗」与解答题的「得分」直接记在原卷那一题上：和在真题页记分是同一份数据，同题还会自动同步。</p>
       </div>
       <section class="section">
-        <div class="sec-head"><h2>${year} 年补充题对照</h2><span class="hint">按来源分列 · 点击定位</span></div>
-        <div class="supp-grid">${table || '<div class="card empty">该年份补充真题整理中</div>'}</div>
+        <div class="sec-head"><h2>${year} 年真题互刷对照</h2><span class="hint">按来源分列 · 点击定位</span></div>
+        <div class="supp-grid">${table || '<div class="card empty">该年份真题互刷整理中</div>'}</div>
         <p class="supp-note">题号后星级为该题难度（1—5★），与真题页一致。</p>
       </section>
       <section class="section">
-        <div class="sec-head"><h2>补充真题 · 逐题精析</h2><div class="paper-tools">${qScaleControlHTML()}</div></div>
-        ${detail || '<div class="card empty">该年份补充真题整理中</div>'}
+        <div class="sec-head"><h2>真题互刷 · 逐题精析</h2><div class="paper-tools">${qScaleControlHTML()}</div></div>
+        ${detail || '<div class="card empty">该年份真题互刷整理中</div>'}
       </section>
       ${pageFloatHTML(year)}`;
   }
