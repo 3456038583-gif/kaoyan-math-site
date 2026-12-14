@@ -2390,15 +2390,17 @@ html[data-view="supp"] .qjudge { margin-left: auto; }
 
 .qtext { font-size: 14.5px; line-height: 1.9; overflow-x: auto; overflow-y: hidden; padding: 2px 0 4px; }
 .qtext .katex-display { margin: .35em 0; }
-/* 试卷原样的表格（如二维离散型随机变量的联合分布表）：上下粗线 + 表头细线 + 首列竖线 + 左上角斜线 */
-.qtext .tbl {
+/* 试卷原样的表格（如二维离散型随机变量的联合分布表、解析中的单调性/凹凸性表）：上下粗线 + 表头细线 + 首列竖线 + 左上角斜线 */
+.qtext .tbl, .sol .tbl, .prow .tbl {
   border-collapse: collapse;
   width: max-content;
   margin: 8px auto 6px;
   font-size: 14px;
   color: var(--ink);
 }
-.qtext .tbl th, .qtext .tbl td {
+.qtext .tbl th, .qtext .tbl td,
+.sol .tbl th, .sol .tbl td,
+.prow .tbl th, .prow .tbl td {
   padding: 5px 18px;
   text-align: center;
   font-weight: 400;
@@ -2406,9 +2408,15 @@ html[data-view="supp"] .qjudge { margin-left: auto; }
   vertical-align: middle;
   border: 1px solid var(--ink);
 }
-.qtext .tbl tr:first-child > * { border-top: 1.5px solid var(--ink); }
-.qtext .tbl tr:last-child > * { border-bottom: 1.5px solid var(--ink); }
-.qtext .tbl td.corner {
+.qtext .tbl tr:first-child > *,
+.sol .tbl tr:first-child > *,
+.prow .tbl tr:first-child > * { border-top: 1.5px solid var(--ink); }
+.qtext .tbl tr:last-child > *,
+.sol .tbl tr:last-child > *,
+.prow .tbl tr:last-child > * { border-bottom: 1.5px solid var(--ink); }
+.qtext .tbl td.corner,
+.sol .tbl td.corner,
+.prow .tbl td.corner {
   position: relative;
   width: 88px;
   height: 62px;
@@ -2418,20 +2426,24 @@ html[data-view="supp"] .qjudge { margin-left: auto; }
     var(--ink) calc(50% + .75px), transparent calc(50% + .75px));
 }
 .qtext .tbl td.corner .cx,
-.qtext .tbl td.corner .cy {
+.qtext .tbl td.corner .cy,
+.sol .tbl td.corner .cx,
+.sol .tbl td.corner .cy,
+.prow .tbl td.corner .cx,
+.prow .tbl td.corner .cy {
   position: absolute;
   font-family: "Times New Roman", "Songti SC", serif;
   font-style: italic;
   font-size: 15px;
   line-height: 1;
 }
-.qtext .tbl td.corner .cx { left: 14%; bottom: 20%; }
-.qtext .tbl td.corner .cy { left: 48%; top: 12%; }
-/* 首格只有一个变量名（分布律表）时不画斜线，按普通表头格居中 */
-.qtext .tbl td.corner.plain { width: auto; height: auto; padding: 5px 18px; background-image: none; }
-.qtext .tbl td.corner.plain .cx { position: static; display: block; text-align: center; }
-/* 试卷原图：直接截自试卷，白底衬在深色主题下也能看清 */
-.qtext .qfig {
+.qtext .tbl td.corner .cx, .sol .tbl td.corner .cx, .prow .tbl td.corner .cx { left: 14%; bottom: 20%; }
+.qtext .tbl td.corner .cy, .sol .tbl td.corner .cy, .prow .tbl td.corner .cy { left: 48%; top: 12%; }
+/* 首格只有一个变量名（分布律表/单调性表）时不画斜线，按普通表头格居中 */
+.qtext .tbl td.corner.plain, .sol .tbl td.corner.plain, .prow .tbl td.corner.plain { width: auto; height: auto; padding: 5px 18px; background-image: none; }
+.qtext .tbl td.corner.plain .cx, .sol .tbl td.corner.plain .cx, .prow .tbl td.corner.plain .cx { position: static; display: block; text-align: center; }
+/* 试卷原图与解析配图：白底衬在深色主题下也能看清 */
+.qtext .qfig, .sol .qfig, .prow .qfig {
   display: block;
   box-sizing: content-box;
   max-width: min(100%, 360px);
@@ -2442,6 +2454,7 @@ html[data-view="supp"] .qjudge { margin-left: auto; }
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.pgap { display: block; height: 7px; }
 .opts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2524,7 +2537,7 @@ html[data-view="supp"] .qjudge { margin-left: auto; }
   font-weight: 600;
 }
 .ansbox .ansline b { font-family: var(--mono); font-size: 14px; }
-.ansbox .sol { color: var(--ink); }
+.ansbox .sol { color: var(--ink); overflow-x: auto; overflow-y: hidden; }
 .ansbox .sol p { margin: 3px 0; }
 .ansbox .sol p.ansnone { color: var(--ink-3, #6b7480); font-size: 12.5px; }
 .ansbox .sol .katex-display { margin: .5em 0; }
@@ -3131,8 +3144,10 @@ html[data-qscale="1"] .qtext {
   font-size: calc(14.5px * var(--qscale, 1)) !important;
   line-height: 1.88 !important;
 }
-html[data-qscale="1"] .qtext .tbl { font-size: calc(14px * var(--qscale, 1)); }
-html[data-qscale="1"] .qtext .qfig {
+html[data-qscale="1"] .qtext .tbl,
+html[data-qscale="1"] .sol .tbl { font-size: calc(14px * var(--qscale, 1)); }
+html[data-qscale="1"] .qtext .qfig,
+html[data-qscale="1"] .sol .qfig {
   max-width: min(100%, calc(360px * var(--qscale, 1)));
   max-height: calc(320px * var(--qscale, 1));
 }
@@ -3318,10 +3333,10 @@ html[data-loading="true"] #app::after {
 <script src="vendor/katex/katex.min.js"></script>
 <script src="vendor/katex/contrib/auto-render.min.js"></script>
 <!-- 年份数据按需加载（data.js 里的 loadYear），首屏不再一次性拉 30 个脚本 -->
-<script src="data.js"></script>
+<script src="data.js?v=20261214b"></script>
 <script src="supp.js"></script>
 <!-- 各年份重点题/补充真题的题目清单：年份条要显示全部 17 年的完成情况，不必为此载入 17 年题库 -->
 <script src="keymap.js"></script>
-<script src="app.js?v=20261214a"></script>
+<script src="app.js?v=20261214b"></script>
 </body>
 </html>

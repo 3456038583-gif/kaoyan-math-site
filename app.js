@@ -44,7 +44,7 @@
   function ensureMockData() {
     if (typeof MOCK_PAPERS !== 'undefined') return Promise.resolve();
     if (mockDataPromise) return mockDataPromise;
-    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261214a').catch(err => {
+    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261214b').catch(err => {
       mockDataPromise = null;
       throw err;
     });
@@ -684,21 +684,39 @@
 
   // 试卷原图（函数图像、区域图等）用 <fig>figs/2015/m1-q1.png</fig> 引用，图片直接从试卷截图
   const FIG_RE = /<fig>([^<]*)<\/fig>/gi;
+  const MATH_SEG_RE = /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\$(?:\\.|[^$\\])+\$/g;
 
-  // 题干里的 "<" 会被浏览器当成标签开头（如 $I<K$），只保留 <br>/<b>/<tbl>/<fig> 等少量排版标签
+  // 题干里的 "<" 会被浏览器当成标签开头（如 $I<K$），只保留 <br>/<b>/<tbl>/<fig> 等少量排版标签；
+  // 同时保护数学公式内的换行与符号，把公式外的 \n / \n\n 转成自然换行与段落间距。
   const safe = s => {
     const tags = [];
+    const put = (html, isBlock) => {
+      tags.push(html);
+      return '\u0000' + (isBlock ? 'B' : 'I') + (tags.length - 1) + '\u0001';
+    };
     return String(s)
-      .replace(DISPLAY_INT, '\\displaystyle{\\textstyle\\$1$2}')
-      .replace(LIMIT_OPS, '\\$1\\limits_')
-      .replace(FIG_RE, (_, src) => {
-        tags.push(`<img class="qfig" src="/${src.trim().replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" alt="题图" loading="lazy" onerror="this.hidden=true">`);
-        return '\u0000' + (tags.length - 1) + '\u0001';
+      .replace(/\r\n?/g, '\n')
+      .replace(FIG_RE, (_, src) => put(
+        `<img class="qfig" src="/${src.trim().replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" alt="题图" loading="lazy" onerror="this.hidden=true">`,
+        true
+      ))
+      .replace(TBL_RE, (_, body) => put(buildTable(body), true))
+      .replace(MATH_SEG_RE, m => {
+        const isBlock = m.startsWith('$$') || m.startsWith('\\[');
+        const fixed = m
+          .replace(DISPLAY_INT, '\\displaystyle{\\textstyle\\$1$2}')
+          .replace(LIMIT_OPS, '\\$1\\limits_')
+          .replace(/</g, '&lt;');
+        return put(fixed, isBlock);
       })
-      .replace(TBL_RE, (_, body) => { tags.push(buildTable(body)); return '\u0000' + (tags.length - 1) + '\u0001'; })
-      .replace(/<\/?(?:br|b|i|em|strong)\s*\/?>/gi, m => { tags.push(m); return '\u0000' + (tags.length - 1) + '\u0001'; })
+      .replace(/<\/?(?:br|b|i|em|strong)\s*\/?>/gi, m => put(m, false))
+      .replace(/\\underline\{\\qquad(?:\\quad)?\}/g, m => put('$' + m + '$', false))
       .replace(/</g, '&lt;')
-      .replace(/\u0000(\d+)\u0001/g, (_, i) => tags[+i]);
+      .replace(/\n+[ \t]*(\u0000B\d+\u0001)/g, '$1')
+      .replace(/(\u0000B\d+\u0001)[ \t]*\n+/g, '$1')
+      .replace(/\n{2,}/g, '<span class="pgap"></span>')
+      .replace(/\n/g, '<br>')
+      .replace(/\u0000[BI](\d+)\u0001/g, (_, i) => tags[+i]);
   };
 
   const stars = st => {
@@ -2687,7 +2705,7 @@
       <div class="ansbox" hidden>
         ${String(q.a || '').trim() ? `<div class="ansline"><span class="lab">答案</span><b>${safe(q.a)}</b></div>` : ''}
         ${String(q.sol || '').trim()
-          ? `<div class="sol"><p>${safe(q.sol)}</p></div>`
+          ? `<div class="sol">${safe(q.sol)}</div>`
           : `<div class="sol"><p class="ansnone">${(() => {
               const mp = mockPaperMeta(year, subject);
               return mp && !mp.pdfSol
@@ -3849,7 +3867,8 @@
         delimiters: [
           { left: '$$', right: '$$', display: true },
           { left: '\\[', right: '\\]', display: true },
-          { left: '$', right: '$', display: false }
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false }
         ],
         throwOnError: false,
         ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option']
