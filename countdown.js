@@ -854,10 +854,32 @@
     initFocus();
     initToolbarAndPalette();
     initScrollHelpers();
+    // 英语 / 政治辅助页（如作文、练习记录、成绩台账、背诵提纲）的子栏真题/模拟入口自动回指上次打开的卷子
+    try {
+      var pReal = document.querySelector('.pmodgroup a.pmod[href="/politics/"]:not(.on)');
+      if (pReal) {
+        var pr = JSON.parse(localStorage.getItem('kaoyanPolitics.position.v1') || 'null');
+        var py = pr && /^20\d{2}$/.test(String(pr.y || '')) ? String(pr.y) : '2026';
+        pReal.setAttribute('href', '/politics/' + py);
+      }
+      var pX8 = document.querySelector('.pmodgroup a.pmod[href^="/politics/xiao8-"]:not(.on)');
+      var lX8 = localStorage.getItem('kaoyanPolitics.xiao8.v1');
+      if (pX8 && lX8 && /^xiao8-[1-8]$/.test(lX8)) pX8.setAttribute('href', '/politics/' + lX8);
+      var pX4 = document.querySelector('.pmodgroup a.pmod[href^="/politics/xiao4-"]:not(.on)');
+      var lX4 = localStorage.getItem('kaoyanPolitics.xiao4.v1');
+      if (pX4 && lX4 && /^xiao4-[1-4]$/.test(lX4)) pX4.setAttribute('href', '/politics/' + lX4);
+      var exSubj = JSON.parse(localStorage.getItem('kaoyanExam.lastBySubj.v1') || 'null');
+      if (exSubj && typeof exSubj === 'object') {
+        var aE1 = document.querySelector('.pmodgroup a.pmod[href^="/exam/"][href$="-y1"]:not(.on)');
+        var aE2 = document.querySelector('.pmodgroup a.pmod[href^="/exam/"][href$="-y2"]:not(.on)');
+        if (aE1 && exSubj.y1 && /^\d{4}-y1$/.test(exSubj.y1)) aE1.setAttribute('href', '/exam/' + exSubj.y1);
+        if (aE2 && exSubj.y2 && /^\d{4}-y2$/.test(exSubj.y2)) aE2.setAttribute('href', '/exam/' + exSubj.y2);
+      }
+    } catch (e) {}
     if (!document.getElementById('ky-sync-js')) {
       var sc = document.createElement('script');
       sc.id = 'ky-sync-js';
-      sc.src = '/sync.js?v=20261214d';
+      sc.src = '/sync.js?v=20261214e';
       sc.defer = true;
       (document.body || document.documentElement).appendChild(sc);
     }

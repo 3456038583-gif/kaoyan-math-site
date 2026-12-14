@@ -39,9 +39,14 @@
     if (
       k === 'kaoyanMath.position.v1' ||
       k === 'kaoyanMath.counterPos.v1' ||
+      k === 'kaoyanMath.paperPos.v1' ||
       k === 'kaoyanMath.scoreVer' ||
       k === 'kaoyanExam.position.v1' ||
+      k === 'kaoyanExam.lastBySubj.v1' ||
+      k === 'kaoyanExam.scrollPos.v1' ||
       k === 'kaoyanPolitics.position.v1' ||
+      k === 'kaoyanPolitics.lastPaper.v1' ||
+      k === 'kaoyanPolitics.scrollPos.v1' ||
       k === 'kaoyan-vocab.pos.v1' ||
       k === 'kaoyan.polPet.pos.v1'
     ) return false;

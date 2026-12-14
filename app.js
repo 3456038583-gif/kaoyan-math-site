@@ -288,8 +288,9 @@
   const state = { view: 'm1', year: 2010, level: 'all', keyOnly: false, statsSubject: 1, mockSubject: 1, suppSubject: 1, paper: 0, mockSet: 'all', mockTodo: false, counterCh: 'all', counterMode: 'all', counterQuery: '' };
   let kbIdx = -1;
   const POSITION_KEY = 'kaoyanMath.position.v1';
+  const PAPER_POS_KEY = 'kaoyanMath.paperPos.v1';
   const VALID_VIEWS = ['m1', 'm2', 'm3', 'key', 'supp', 'wrong', 'stats', 'mock', 'counter'];
-  // 从英语/政治等板块切回数学时，恢复上次使用的科目与年份。
+  // 从英语/政治等板块切回数学时，恢复上次使用的科目、年份或模拟卷。
   function savePosition() {
     try {
       localStorage.setItem(POSITION_KEY, JSON.stringify({
@@ -297,7 +298,8 @@
         year: state.year,
         statsSubject: state.statsSubject,
         mockSubject: state.mockSubject,
-        suppSubject: state.suppSubject
+        suppSubject: state.suppSubject,
+        paper: state.view === 'mock' ? state.paper : 0
       }));
     } catch (e) { /* 禁用存储时仅本次会话有效 */ }
   }
@@ -308,6 +310,91 @@
     } catch (e) {
       return null;
     }
+  }
+  // 数学每张真题卷 / 模拟卷 / 重点题 / 真题互刷 / 错题本的卷内阅读位置记忆
+  const loadPaperPosMap = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PAPER_POS_KEY) || 'null');
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    } catch (e) {
+      return {};
+    }
+  };
+  const PAPER_POS = loadPaperPosMap();
+  let needRestorePaperPos = false;
+  let restoringPaperPos = false;
+  let paperScrollTimer = 0;
+
+  function paperPosScope() {
+    if (SUBJ_VIEW[state.view]) return `${state.view}-${state.year}`;
+    if (state.view === 'mock' && state.paper) return `mock-${state.paper}-${state.mockSubject}`;
+    if (state.view === 'key') return `key-${state.year}`;
+    if (state.view === 'supp') return `supp-${state.year}-${state.suppSubject || 1}`;
+    if (state.view === 'wrong') return 'wrong';
+    return '';
+  }
+
+  function hasSavedPaperPos(scope) {
+    const rec = scope ? PAPER_POS[scope] : null;
+    return !!(rec && (rec.qid || rec.y > 40));
+  }
+
+  function findVisiblePaperCardId() {
+    const cards = [...appEl.querySelectorAll('.qcard[id]')].filter(c => !c.hidden && c.offsetParent !== null);
+    if (!cards.length) return '';
+    const line = counterHeaderOffset() + 24;
+    let best = '';
+    for (const c of cards) {
+      const r = c.getBoundingClientRect();
+      if (r.bottom <= line) continue;
+      if (r.top <= line) return c.id;
+      best = c.id;
+      break;
+    }
+    return best || cards[cards.length - 1].id;
+  }
+
+  function savePaperPos(explicitQid) {
+    const scope = paperPosScope();
+    if (!scope || restoringPaperPos) return;
+    const y = Math.max(0, Math.round(window.scrollY || 0));
+    const prev = PAPER_POS[scope] || {};
+    const qid = typeof explicitQid === 'string' && explicitQid
+      ? explicitQid
+      : (y < 80 ? (prev.qid || '') : findVisiblePaperCardId());
+    if (!qid && y < 40) return;
+    PAPER_POS[scope] = { qid, y, at: Date.now() };
+    // 控制体积，最多保留最近 120 份试卷的卷内位置
+    const keys = Object.keys(PAPER_POS);
+    if (keys.length > 120) {
+      keys.sort((a, b) => ((PAPER_POS[b] && PAPER_POS[b].at) || 0) - ((PAPER_POS[a] && PAPER_POS[a].at) || 0));
+      keys.slice(120).forEach(k => { delete PAPER_POS[k]; });
+    }
+    try { localStorage.setItem(PAPER_POS_KEY, JSON.stringify(PAPER_POS)); } catch (e) {}
+  }
+
+  function restorePaperPos() {
+    if (!needRestorePaperPos) return;
+    needRestorePaperPos = false;
+    const scope = paperPosScope();
+    const rec = scope ? PAPER_POS[scope] : null;
+    if (!rec || (!rec.qid && !(rec.y > 40))) return;
+    restoringPaperPos = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (paperPosScope() !== scope) { restoringPaperPos = false; return; }
+      const el = rec.qid ? document.getElementById(rec.qid) : null;
+      if (el && !el.hidden && el.offsetParent !== null) {
+        const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - counterHeaderOffset()));
+        window.scrollTo({ top, behavior: 'auto' });
+        el.classList.remove('flash');
+        void el.offsetWidth;
+        el.classList.add('flash');
+        setTimeout(() => el.classList.remove('flash'), 1700);
+      } else if (rec.y > 40) {
+        window.scrollTo({ top: rec.y, behavior: 'auto' });
+      }
+      setTimeout(() => { restoringPaperPos = false; }, 380);
+    }));
   }
   // 已渲染页面的 DOM 缓存（按视图 + 年份）；成绩改动后由 saveScores 统一清空
   const VIEW_CACHE = new Map();
@@ -4260,6 +4347,8 @@
       applyCounterFilter();
       paintCounterLastBtn();
       restoreCounterPos();
+    } else if (paperPosScope()) {
+      restorePaperPos();
     }
 
     modulesEl.querySelectorAll('.mod').forEach(b => {
@@ -4303,6 +4392,8 @@
   }
 
   function jumpTo(year, subject, n, smooth = true) {
+    // 显式深链跳转时不要被上次阅读位置覆盖
+    needRestorePaperPos = false;
     // 内置模拟卷（伪年份）没有年份页，直接打开那一套。
     // 题库是懒加载的：锚点可能在 mockdata.js 到位之前就跳过来，先等它加载完。
     if (isMockYear(year)) {
@@ -4373,8 +4464,15 @@
     state.paper = y;
     state.mockSubject = s || (MOCK_PAPERS[y] || {}).subject || state.mockSubject;
     if (fromList) pendingHistoryPush = true;
-    render();
-    scrollTop();
+    const scope = paperPosScope();
+    if (hasSavedPaperPos(scope)) {
+      needRestorePaperPos = true;
+      render();
+    } else {
+      needRestorePaperPos = false;
+      render();
+      scrollTop();
+    }
   }
 
   function closeMockPaper() {
@@ -4386,6 +4484,8 @@
 
   /* ── 事件 ── */
   appEl.addEventListener('click', e => {
+    const touchedCard = e.target.closest('.qcard[id]');
+    if (touchedCard && paperPosScope()) savePaperPos(touchedCard.id);
     const copyQ = e.target.closest('[data-copyq]');
     if (copyQ) {
       const [year, subject, n] = copyQ.dataset.copyq.split(',').map(Number);
@@ -5385,23 +5485,46 @@
       render();
       return;
     }
+    if (state.view !== prevView && hasSavedPaperPos(paperPosScope())) {
+      needRestorePaperPos = true;
+      render();
+      return;
+    }
+    needRestorePaperPos = false;
     render();
     scrollTop();
   });
 
-  // 反例大全滚动时自动记住当前阅读位置（防抖）
+  // 试卷与反例大全滚动时自动记住当前阅读位置（防抖）
   window.addEventListener('scroll', () => {
-    if (state.view !== 'counter' || restoringCounterPos) return;
-    clearTimeout(counterScrollTimer);
-    counterScrollTimer = setTimeout(() => {
-      if (state.view === 'counter' && !restoringCounterPos) saveCounterPos();
-    }, 260);
+    if (state.view === 'counter') {
+      if (restoringCounterPos) return;
+      clearTimeout(counterScrollTimer);
+      counterScrollTimer = setTimeout(() => {
+        if (state.view === 'counter' && !restoringCounterPos) saveCounterPos();
+      }, 260);
+      return;
+    }
+    if (paperPosScope() && !restoringPaperPos) {
+      clearTimeout(paperScrollTimer);
+      paperScrollTimer = setTimeout(() => {
+        if (paperPosScope() && !restoringPaperPos) savePaperPos();
+      }, 260);
+    }
   }, { passive: true });
 
   yearsEl.addEventListener('click', e => {
     const btn = e.target.closest('.year');
     if (!btn || btn.disabled) return;
-    state.year = Number(btn.dataset.year);
+    const nextYear = Number(btn.dataset.year);
+    const sameYear = nextYear === state.year;
+    state.year = nextYear;
+    if (!sameYear && hasSavedPaperPos(paperPosScope())) {
+      needRestorePaperPos = true;
+      render();
+      return;
+    }
+    needRestorePaperPos = false;
     render();
     scrollTop();
   });
@@ -5540,6 +5663,7 @@
     if (liveYears().includes(y)) state.year = y;
     const p = Number(sp.get('paper'));
     state.paper = (state.view === 'mock' && isMockYear(p)) ? p : 0;
+    if (state.view !== 'counter' && hasSavedPaperPos(paperPosScope())) needRestorePaperPos = true;
     skipHistoryUpdate = true;
     render();
   });
@@ -5951,6 +6075,7 @@
       cur.classList.add('kb-focus');
       cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (state.view === 'counter' && cur.dataset.ceId) saveCounterPos(cur.dataset.ceId);
+      else if (cur.id && paperPosScope()) savePaperPos(cur.id);
     } else if (k === 'a' && kbIdx >= 0 && cards[kbIdx]) {
       const btn = state.view === 'counter'
         ? cards[kbIdx].querySelector('[data-ce-toggle]')
@@ -5962,14 +6087,21 @@
     }
   });
 
-  if (state.view === 'mock' && isMockYear(pp)) state.paper = pp;
+  const prevPaper = previous ? Number(previous.paper) : 0;
+  if (state.view === 'mock') {
+    if (isMockYear(pp)) state.paper = pp;
+    else if (!params.has('paper') && !params.has('view') && previous && previous.view === 'mock' && isMockYear(prevPaper)) {
+      state.paper = prevPaper;
+    }
+  }
   // 恢复反例大全上次筛选与阅读位置
   const VALID_CE_CH = ['all', 'seq', 'func', 'multi', 'series', 'linalg'];
   const VALID_CE_MODE = ['all', 'classic', 'exam', 'todo', 'star'];
   if (VALID_CE_CH.includes(COUNTER_POS.ch)) state.counterCh = COUNTER_POS.ch;
   if (VALID_CE_MODE.includes(COUNTER_POS.mode)) state.counterMode = COUNTER_POS.mode;
-  if (state.view === 'counter') needRestoreCounterPos = true;
   const hash = location.hash.match(/^#q-(\d{4})-(\d)-(\d+)$/);
+  if (state.view === 'counter') needRestoreCounterPos = true;
+  else if (!hash && paperPosScope()) needRestorePaperPos = true;
   renderYears();
   updateWrongBadge();
   render();
