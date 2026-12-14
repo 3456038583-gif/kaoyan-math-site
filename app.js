@@ -19,8 +19,8 @@
   const SUBJ_VIEW = { m1: 1, m2: 2, m3: 3 };
   const LV_CLASS = { '常规': 'e', '中档': 'm', '难题': 'h' };
 
-  /* ── 内置成套模拟卷（数据在 mockdata.js，用 3200—3599 的伪年份挂进 PAPERS）── */
-  // 3201—3264 李林、3301—3374 张宇、3411—3463 崔命、3501—3504 郭伟；真题年份都 ≤ 2100，不会冲突
+  /* ── 内置成套模拟卷（数据在 mockdata.js，用 3200—3699 的伪年份挂进 PAPERS）── */
+  // 3201—3264 李林、3301—3374 张宇、3411—3463 崔命、3501—3504 郭伟、3601—3623 周洋鑫；真题年份都 ≤ 2100，不会冲突
   const MOCK_YEAR_MIN = 3000;
   const MOCK_YEAR_MAX = 3999;
   const isMockYear = y => y >= MOCK_YEAR_MIN && y <= MOCK_YEAR_MAX;
@@ -44,7 +44,7 @@
   function ensureMockData() {
     if (typeof MOCK_PAPERS !== 'undefined') return Promise.resolve();
     if (mockDataPromise) return mockDataPromise;
-    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261213a').catch(err => {
+    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261214a').catch(err => {
       mockDataPromise = null;
       throw err;
     });
@@ -3725,7 +3725,7 @@
     if (needMockData() && typeof MOCK_PAPERS === 'undefined') {
       document.documentElement.dataset.loading = 'true';
       if (state.view === 'mock') {
-        appEl.innerHTML = `<div class="card empty" style="padding:36px 20px">正在加载 84 套模拟卷题库（约 2.6 MB），请稍候…</div>`;
+        appEl.innerHTML = `<div class="card empty" style="padding:36px 20px">正在加载 92 套模拟卷题库（约 2.9 MB），请稍候…</div>`;
       }
       // 题库到位后重新走一遍 render()：错题本里可能还有真题年份要加载
       ensureMockData().then(() => {
