@@ -857,7 +857,7 @@
     if (!document.getElementById('ky-sync-js')) {
       var sc = document.createElement('script');
       sc.id = 'ky-sync-js';
-      sc.src = '/sync.js?v=20261208d';
+      sc.src = '/sync.js?v=20261214d';
       sc.defer = true;
       (document.body || document.documentElement).appendChild(sc);
     }

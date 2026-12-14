@@ -38,6 +38,7 @@
     if (/\.sync\.banner$/.test(k)) return false;
     if (
       k === 'kaoyanMath.position.v1' ||
+      k === 'kaoyanMath.counterPos.v1' ||
       k === 'kaoyanMath.scoreVer' ||
       k === 'kaoyanExam.position.v1' ||
       k === 'kaoyanPolitics.position.v1' ||

@@ -65,6 +65,7 @@
     return counterDataPromise;
   }
   const COUNTER_STORE_KEY = 'kaoyanMath.counter.v1';
+  const COUNTER_POS_KEY = 'kaoyanMath.counterPos.v1';
   const loadCounterProg = () => {
     try {
       const raw = JSON.parse(localStorage.getItem(COUNTER_STORE_KEY) || 'null');
@@ -85,6 +86,24 @@
       }));
     } catch (e) { /* 隐私模式忽略 */ }
   };
+  const loadCounterPos = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(COUNTER_POS_KEY) || 'null');
+      if (!raw || typeof raw !== 'object') return { id: '', ch: 'all', mode: 'all', y: 0 };
+      return {
+        id: typeof raw.id === 'string' ? raw.id : '',
+        ch: typeof raw.ch === 'string' ? raw.ch : 'all',
+        mode: typeof raw.mode === 'string' ? raw.mode : 'all',
+        y: Number.isFinite(Number(raw.y)) ? Math.max(0, Math.round(Number(raw.y))) : 0
+      };
+    } catch (e) {
+      return { id: '', ch: 'all', mode: 'all', y: 0 };
+    }
+  };
+  const COUNTER_POS = loadCounterPos();
+  let needRestoreCounterPos = false;
+  let restoringCounterPos = false;
+  let counterScrollTimer = 0;
   // 崔命卷六（3461/3462/3463）将填空改为选择，静态兜底确保 mockdata.js 懒加载前 loadScores() 不会把第 17 题 11 分截断为 10 分
   const ALL_CHOICE_MOCK_YEARS = new Set([3461, 3462, 3463]);
   const isAllChoiceMock = year => ALL_CHOICE_MOCK_YEARS.has(year)
@@ -3876,7 +3895,10 @@
       </div>
       <div class="ce-statline">
         <span data-ce-shown>显示 ${total} / ${total} 条</span>
-        <span>提示：点击题目文字或「查看反例与讲解」按钮均可展开 / 收起</span>
+        <span class="ce-stat-right">
+          <button type="button" class="ce-last-btn" data-ce-goto-last hidden>定位到上次位置</button>
+          <span class="ce-tip">点击题目文字或「查看反例与讲解」均可展开 / 收起</span>
+        </span>
       </div>
       ${sectionsHTML}
       <div class="card empty ce-empty" data-ce-empty hidden style="padding:34px 20px">没有符合当前筛选条件的反例，试试切换章节或清空搜索词。</div>`;
@@ -3962,6 +3984,102 @@
         opt.classList.toggle('is-wrong', !isRight);
       });
     }
+  }
+
+  function counterHeaderOffset() {
+    const navRect = navwrapEl ? navwrapEl.getBoundingClientRect() : null;
+    if (navRect && navRect.bottom > 0 && navRect.bottom < 260) return Math.ceil(navRect.bottom) + 14;
+    return 132;
+  }
+
+  function findVisibleCounterCardId() {
+    const cards = [...appEl.querySelectorAll('.ce-card')].filter(c => !c.hidden);
+    if (!cards.length) return '';
+    const line = counterHeaderOffset() + 24;
+    let best = '';
+    for (const c of cards) {
+      const r = c.getBoundingClientRect();
+      if (r.bottom <= line) continue;
+      if (r.top <= line) return c.dataset.ceId || '';
+      best = c.dataset.ceId || '';
+      break;
+    }
+    return best || (cards[cards.length - 1].dataset.ceId || '');
+  }
+
+  function paintCounterLastBtn() {
+    if (state.view !== 'counter') return;
+    const btn = appEl.querySelector('[data-ce-goto-last]');
+    if (!btn) return;
+    const id = COUNTER_POS.id;
+    const target = id ? appEl.querySelector(`.ce-card[data-ce-id="${id}"]`) : null;
+    if (!target || target.hidden) {
+      btn.hidden = true;
+      return;
+    }
+    const item = typeof COUNTER_DATA !== 'undefined' && Array.isArray(COUNTER_DATA.items)
+      ? COUNTER_DATA.items.find(x => x.id === id)
+      : null;
+    const label = item ? `${item.code}${item.tag ? ' · ' + item.tag : (item.examTag ? ' · ' + item.examTag : '')}` : '上次位置';
+    btn.textContent = `上次位置：${label}`;
+    btn.title = '快速滚回上次阅读的反例卡片';
+    btn.hidden = false;
+  }
+
+  function saveCounterPos(explicitId) {
+    if (state.view !== 'counter' || restoringCounterPos) return;
+    const y = Math.max(0, Math.round(window.scrollY || 0));
+    const id = typeof explicitId === 'string' && explicitId
+      ? explicitId
+      : (y < 80 ? (COUNTER_POS.id || '') : findVisibleCounterCardId());
+    COUNTER_POS.id = id;
+    COUNTER_POS.ch = state.counterCh || 'all';
+    COUNTER_POS.mode = state.counterMode || 'all';
+    COUNTER_POS.y = y;
+    try {
+      localStorage.setItem(COUNTER_POS_KEY, JSON.stringify({
+        id: COUNTER_POS.id,
+        ch: COUNTER_POS.ch,
+        mode: COUNTER_POS.mode,
+        y: COUNTER_POS.y,
+        at: Date.now()
+      }));
+    } catch (e) { /* 隐私模式忽略 */ }
+    paintCounterLastBtn();
+  }
+
+  function scrollToCounterCard(el, smooth = false) {
+    if (!el || el.hidden) return false;
+    const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - counterHeaderOffset()));
+    window.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1700);
+    return true;
+  }
+
+  function restoreCounterPos() {
+    if (state.view !== 'counter' || !needRestoreCounterPos) return;
+    needRestoreCounterPos = false;
+    const targetId = COUNTER_POS.id;
+    const targetY = COUNTER_POS.y;
+    if (!targetId && !(targetY > 40)) {
+      paintCounterLastBtn();
+      return;
+    }
+    restoringCounterPos = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (state.view !== 'counter') { restoringCounterPos = false; return; }
+      const el = targetId ? appEl.querySelector(`.ce-card[data-ce-id="${targetId}"]`) : null;
+      if (el && !el.hidden) {
+        scrollToCounterCard(el, false);
+      } else if (targetY > 40) {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      }
+      paintCounterLastBtn();
+      setTimeout(() => { restoringCounterPos = false; }, 350);
+    }));
   }
 
   /* ── 主渲染 ── */
@@ -4140,6 +4258,8 @@
     if (state.view === 'counter') {
       updateCounterProgressUI();
       applyCounterFilter();
+      paintCounterLastBtn();
+      restoreCounterPos();
     }
 
     modulesEl.querySelectorAll('.mod').forEach(b => {
@@ -4924,6 +5044,8 @@
     const jump = e.target.closest('[data-jump]');
     if (jump) {
       e.preventDefault();
+      const ceCard = jump.closest('.ce-card');
+      if (ceCard && ceCard.dataset.ceId) saveCounterPos(ceCard.dataset.ceId);
       const [y, s, n] = jump.dataset.jump.split(',').map(Number);
       jumpTo(y, s, n);
       return;
@@ -4961,12 +5083,21 @@
       return;
     }
 
-    // 反例大全：展开/收起、选项自测、筛选、收藏、已掌握
+    // 反例大全：展开/收起、选项自测、筛选、收藏、已掌握、定位上次位置
+    const ceGotoLast = e.target.closest('[data-ce-goto-last]');
+    if (ceGotoLast) {
+      const el = COUNTER_POS.id ? appEl.querySelector(`.ce-card[data-ce-id="${COUNTER_POS.id}"]`) : null;
+      if (el && !el.hidden) scrollToCounterCard(el, true);
+      return;
+    }
     const ceToggle = e.target.closest('[data-ce-toggle]');
     if (ceToggle) {
       const card = ceToggle.closest('.ce-card');
       const drawer = card && card.querySelector('.ce-drawer');
-      if (card && drawer) setCounterCardOpen(card, drawer.hidden);
+      if (card && drawer) {
+        setCounterCardOpen(card, drawer.hidden);
+        saveCounterPos(card.dataset.ceId);
+      }
       return;
     }
     const cePrompt = e.target.closest('[data-ce-prompt]');
@@ -4975,7 +5106,10 @@
       if (sel) return;
       const card = cePrompt.closest('.ce-card');
       const drawer = card && card.querySelector('.ce-drawer');
-      if (card && drawer) setCounterCardOpen(card, drawer.hidden);
+      if (card && drawer) {
+        setCounterCardOpen(card, drawer.hidden);
+        saveCounterPos(card.dataset.ceId);
+      }
       return;
     }
     const ceOpt = e.target.closest('[data-ce-opt]');
@@ -4995,6 +5129,7 @@
           ceOpt.classList.toggle('is-wrong', !isRight);
         }
       }
+      saveCounterPos(card.dataset.ceId);
       return;
     }
     const ceStar = e.target.closest('[data-ce-star]');
@@ -5008,6 +5143,7 @@
       ceStar.textContent = on ? '★ 已收藏' : '☆ 收藏';
       updateCounterProgressUI();
       if (state.counterMode === 'star') applyCounterFilter();
+      saveCounterPos(id);
       return;
     }
     const ceDone = e.target.closest('[data-ce-done]');
@@ -5023,18 +5159,23 @@
       ceDone.textContent = on ? '✓ 已掌握' : '未掌握';
       updateCounterProgressUI();
       if (state.counterMode === 'todo') applyCounterFilter();
+      saveCounterPos(id);
       return;
     }
     const ceCh = e.target.closest('[data-ce-ch]');
     if (ceCh) {
       state.counterCh = ceCh.dataset.ceCh;
       applyCounterFilter();
+      const firstVis = [...appEl.querySelectorAll('.ce-card')].find(c => !c.hidden);
+      saveCounterPos(firstVis ? firstVis.dataset.ceId : '');
       return;
     }
     const ceMode = e.target.closest('[data-ce-mode]');
     if (ceMode) {
       state.counterMode = ceMode.dataset.ceMode;
       applyCounterFilter();
+      const firstVis = [...appEl.querySelectorAll('.ce-card')].find(c => !c.hidden);
+      saveCounterPos(firstVis ? firstVis.dataset.ceId : '');
       return;
     }
     if (e.target.closest('[data-ce-expand-all]')) {
@@ -5237,10 +5378,25 @@
       if (cur) state.mockSubject = cur;
       state.paper = 0;
     }
+    const prevView = state.view;
     state.view = btn.dataset.view;
+    if (state.view === 'counter' && prevView !== 'counter') {
+      needRestoreCounterPos = true;
+      render();
+      return;
+    }
     render();
     scrollTop();
   });
+
+  // 反例大全滚动时自动记住当前阅读位置（防抖）
+  window.addEventListener('scroll', () => {
+    if (state.view !== 'counter' || restoringCounterPos) return;
+    clearTimeout(counterScrollTimer);
+    counterScrollTimer = setTimeout(() => {
+      if (state.view === 'counter' && !restoringCounterPos) saveCounterPos();
+    }, 260);
+  }, { passive: true });
 
   yearsEl.addEventListener('click', e => {
     const btn = e.target.closest('.year');
@@ -5370,8 +5526,10 @@
   // 浏览器后退 / 前进：在模拟卷单卷与模拟卷列表间无缝返回
   window.addEventListener('popstate', () => {
     const sp = new URLSearchParams(location.search);
+    const prevView = state.view;
     const v = sp.get('view');
     if (v && VALID_VIEWS.includes(v)) state.view = v;
+    if (state.view === 'counter' && prevView !== 'counter') needRestoreCounterPos = true;
     const s = Number(sp.get('subj'));
     if (s >= 1 && s <= 3) {
       if (state.view === 'mock') state.mockSubject = s;
@@ -5779,7 +5937,7 @@
       setExamMode(!isExamMode());
       return;
     }
-    const cards = [...appEl.querySelectorAll('.qcard')].filter(c => c.offsetParent !== null);
+    const cards = [...appEl.querySelectorAll(state.view === 'counter' ? '.ce-card' : '.qcard')].filter(c => c.offsetParent !== null);
     if (!cards.length) return;
     if (kbIdx >= cards.length) kbIdx = cards.length - 1;
     if (k === 'j' || k === 'k') {
@@ -5792,8 +5950,11 @@
       if (!cur) return;
       cur.classList.add('kb-focus');
       cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (state.view === 'counter' && cur.dataset.ceId) saveCounterPos(cur.dataset.ceId);
     } else if (k === 'a' && kbIdx >= 0 && cards[kbIdx]) {
-      const btn = cards[kbIdx].querySelector('.qfoot .ansbtn:not(.qcopy):not(.qcopyfig):not(.qnote-btn)');
+      const btn = state.view === 'counter'
+        ? cards[kbIdx].querySelector('[data-ce-toggle]')
+        : cards[kbIdx].querySelector('.qfoot .ansbtn:not(.qcopy):not(.qcopyfig):not(.qnote-btn)');
       if (btn) { e.preventDefault(); btn.click(); }
     } else if (k === 'w' && kbIdx >= 0 && cards[kbIdx]) {
       const wb = cards[kbIdx].querySelector('[data-wrong]');
@@ -5802,6 +5963,12 @@
   });
 
   if (state.view === 'mock' && isMockYear(pp)) state.paper = pp;
+  // 恢复反例大全上次筛选与阅读位置
+  const VALID_CE_CH = ['all', 'seq', 'func', 'multi', 'series', 'linalg'];
+  const VALID_CE_MODE = ['all', 'classic', 'exam', 'todo', 'star'];
+  if (VALID_CE_CH.includes(COUNTER_POS.ch)) state.counterCh = COUNTER_POS.ch;
+  if (VALID_CE_MODE.includes(COUNTER_POS.mode)) state.counterMode = COUNTER_POS.mode;
+  if (state.view === 'counter') needRestoreCounterPos = true;
   const hash = location.hash.match(/^#q-(\d{4})-(\d)-(\d+)$/);
   renderYears();
   updateWrongBadge();
