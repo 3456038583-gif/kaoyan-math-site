@@ -88,6 +88,7 @@ html, body { overflow-x: clip; }
 :root[data-style="dark"][data-view="wrong"] { --accent: #c4a3d4 !important; --accent-soft: #2a1f30 !important; }
 :root[data-style="dark"][data-view="mock"],
 :root[data-style="dark"][data-view="pol"] { --accent: #74c0b8 !important; --accent-soft: #182a28 !important; }
+:root[data-style="dark"][data-view="counter"] { --accent: #e89b62 !important; --accent-soft: #2e2017 !important; }
 
 /* ── 3. 护眼青笺（Eye-Care Sage） ─────────────────────────────────────── */
 :root[data-style="sage"] {
@@ -123,6 +124,7 @@ html, body { overflow-x: clip; }
 :root[data-style="sage"][data-view="wrong"] { --accent: #9e3c30 !important; --accent-soft: #edd9d5 !important; }
 :root[data-style="sage"][data-view="supp"] { --accent: #7a5c1f !important; --accent-soft: #ebe3cf !important; }
 :root[data-style="sage"][data-view="mock"] { --accent: #1d6b52 !important; --accent-soft: #d0e8de !important; }
+:root[data-style="sage"][data-view="counter"] { --accent: #9c4a1a !important; --accent-soft: #f0dfd2 !important; }
 
 /* ── 4. 水墨宣纸（E-Ink Editorial） ────────────────────────────────────── */
 :root[data-style="eink"] {
@@ -251,6 +253,7 @@ html, body { overflow-x: clip; }
 :root[data-style="glass"][data-view="supp"] { --accent: #a16207 !important; --accent-soft: rgba(161, 98, 7, 0.12) !important; }
 :root[data-style="glass"][data-view="mock"],
 :root[data-style="glass"][data-view="pol"] { --accent: #0f766e !important; --accent-soft: rgba(15, 118, 110, 0.13) !important; }
+:root[data-style="glass"][data-view="counter"] { --accent: #c25518 !important; --accent-soft: rgba(194, 85, 24, 0.12) !important; }
 
 :root[data-style="glass"] body {
   background:
@@ -307,6 +310,7 @@ html, body { overflow-x: clip; }
 :root[data-style="glass-dark"][data-view="supp"] { --accent: #eab967 !important; --accent-soft: rgba(234, 185, 103, 0.16) !important; }
 :root[data-style="glass-dark"][data-view="mock"],
 :root[data-style="glass-dark"][data-view="pol"] { --accent: #67e8f9 !important; --accent-soft: rgba(103, 232, 249, 0.15) !important; }
+:root[data-style="glass-dark"][data-view="counter"] { --accent: #fb923c !important; --accent-soft: rgba(251, 146, 60, 0.16) !important; }
 
 :root[data-style="glass-dark"] body {
   background:

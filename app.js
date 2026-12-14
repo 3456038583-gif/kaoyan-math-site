@@ -52,6 +52,39 @@
   }
   const needMockData = () => state.view === 'mock'
     || (state.view === 'wrong' && [...WRONG].some(k => isMockYear(Number(k.split('-')[0]))));
+
+  // 反例大全数据按需懒加载（《27 考研数学反例大全》，小崔说数 主编）
+  let counterDataPromise = null;
+  function ensureCounterData() {
+    if (typeof COUNTER_DATA !== 'undefined') return Promise.resolve();
+    if (counterDataPromise) return counterDataPromise;
+    counterDataPromise = loadScriptOnce('/counterdata.js?v=20261214c').catch(err => {
+      counterDataPromise = null;
+      throw err;
+    });
+    return counterDataPromise;
+  }
+  const COUNTER_STORE_KEY = 'kaoyanMath.counter.v1';
+  const loadCounterProg = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(COUNTER_STORE_KEY) || 'null');
+      return {
+        done: new Set(raw && Array.isArray(raw.done) ? raw.done.filter(x => typeof x === 'string') : []),
+        star: new Set(raw && Array.isArray(raw.star) ? raw.star.filter(x => typeof x === 'string') : [])
+      };
+    } catch (e) {
+      return { done: new Set(), star: new Set() };
+    }
+  };
+  const COUNTER_PROG = loadCounterProg();
+  const saveCounterProg = () => {
+    try {
+      localStorage.setItem(COUNTER_STORE_KEY, JSON.stringify({
+        done: [...COUNTER_PROG.done],
+        star: [...COUNTER_PROG.star]
+      }));
+    } catch (e) { /* 隐私模式忽略 */ }
+  };
   // 崔命卷六（3461/3462/3463）将填空改为选择，静态兜底确保 mockdata.js 懒加载前 loadScores() 不会把第 17 题 11 分截断为 10 分
   const ALL_CHOICE_MOCK_YEARS = new Set([3461, 3462, 3463]);
   const isAllChoiceMock = year => ALL_CHOICE_MOCK_YEARS.has(year)
@@ -233,10 +266,10 @@
     VIEW_CACHE.clear();
   };
 
-  const state = { view: 'm1', year: 2010, level: 'all', keyOnly: false, statsSubject: 1, mockSubject: 1, suppSubject: 1, paper: 0, mockSet: 'all', mockTodo: false };
+  const state = { view: 'm1', year: 2010, level: 'all', keyOnly: false, statsSubject: 1, mockSubject: 1, suppSubject: 1, paper: 0, mockSet: 'all', mockTodo: false, counterCh: 'all', counterMode: 'all', counterQuery: '' };
   let kbIdx = -1;
   const POSITION_KEY = 'kaoyanMath.position.v1';
-  const VALID_VIEWS = ['m1', 'm2', 'm3', 'key', 'supp', 'wrong', 'stats', 'mock'];
+  const VALID_VIEWS = ['m1', 'm2', 'm3', 'key', 'supp', 'wrong', 'stats', 'mock', 'counter'];
   // 从英语/政治等板块切回数学时，恢复上次使用的科目与年份。
   function savePosition() {
     try {
@@ -2738,7 +2771,7 @@
         `<span class="y-num">${y}</span>${on ? '<span class="y-st"></span>' : ''}</button>`;
     }).join('');
     paintYearMarks();
-    document.querySelectorAll('#modules .cnt:not(.wcnt)').forEach(el => { el.textContent = `${live.length}年`; });
+    document.querySelectorAll('#modules .modgroup--papers .cnt').forEach(el => { el.textContent = `${live.length}年`; });
     if (live.length) {
       const first = live[0], last = live[live.length - 1];
       const contiguous = live.every((y, i) => y === first + i);
@@ -3685,6 +3718,252 @@
     if (entries.length) exportPrint(practiceDocHTML(entries), true);
   }
 
+  /* ── 反例大全板块（小崔说数 27 考研数学反例大全） ── */
+  const formatCounterText = raw => {
+    if (!raw) return '';
+    return String(raw).trim().split(/\n\n+/).map(para => {
+      const body = esc(para)
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+      return `<p>${body}</p>`;
+    }).join('');
+  };
+
+  function counterCardHTML(it) {
+    const isExam = it.type === 'exam';
+    const done = COUNTER_PROG.done.has(it.id);
+    const star = COUNTER_PROG.star.has(it.id);
+    const badge = isExam ? `真题 · ${it.code}` : `经典反例 · ${it.code}`;
+    const tag = isExam ? (it.examTag || '') : (it.tag || '');
+    const ansLetter = isExam ? (/\(([A-D])\)/.exec(it.answer || '') || [])[1] || '' : '';
+    const wideOpts = isExam && Array.isArray(it.options) && it.options.some(o => o.text.length > 36);
+    const optsHTML = (isExam && Array.isArray(it.options))
+      ? `<div class="ce-opts${wideOpts ? ' is-wide' : ''}">${it.options.map(o => {
+          const cls = [
+            'ce-opt',
+            o.k === ansLetter ? 'is-ans' : '',
+            o.boxed ? 'is-boxed' : ''
+          ].filter(Boolean).join(' ');
+          return `<button type="button" class="${cls}" data-ce-opt="${o.k}" data-ce-ans="${ansLetter}" aria-pressed="false">`
+            + `<span class="ce-opt-k">(${o.k})</span>`
+            + `<span class="ce-opt-t">${esc(o.text)}</span>`
+            + `</button>`;
+        }).join('')}</div>`
+      : '';
+
+    const counterBodyHTML = Array.isArray(it.counter)
+      ? it.counter.map(row => `<div class="ce-ce-item"><span class="ce-ce-target">${esc(row.target)}</span><span>${esc(row.body).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')}</span></div>`).join('')
+      : formatCounterText(it.counter);
+
+    const noteHTML = it.note
+      ? `<div class="ce-note">${formatCounterText(it.note)}</div>`
+      : '';
+
+    const jumpHTML = Array.isArray(it.jump) && it.jump.length === 3
+      ? `<button type="button" class="ce-jump" data-jump="${it.jump.join(',')}" title="跳转到本站原题与完整解析">查看原题 (${it.jump[0]} ${shortSubj(it.jump[1])}第${it.jump[2]}题) ↗</button>`
+      : '';
+
+    const searchBlob = [it.code, tag, it.section, it.prompt, it.keywords || '', typeof it.counter === 'string' ? it.counter : '', it.explain || ''].join(' ').toLowerCase();
+
+    return `<article class="card ce-card${done ? ' is-done' : ''}" data-ce-id="${esc(it.id)}" data-ce-ch="${esc(it.ch)}" data-ce-type="${esc(it.type)}" data-ce-q="${esc(searchBlob)}">
+      <div class="ce-head">
+        <span class="ce-badge">${esc(badge)}</span>
+        ${tag ? `<span class="ce-tag">${esc(tag)}</span>` : ''}
+        <div class="ce-actions">
+          <button type="button" class="ce-act${star ? ' is-star' : ''}" data-ce-star="${esc(it.id)}" aria-pressed="${star}" title="收藏此反例以便考前复盘">${star ? '★ 已收藏' : '☆ 收藏'}</button>
+          <button type="button" class="ce-act${done ? ' is-done' : ''}" data-ce-done="${esc(it.id)}" aria-pressed="${done}" title="标记已掌握">${done ? '✓ 已掌握' : '未掌握'}</button>
+        </div>
+      </div>
+      <div class="ce-prompt" data-ce-prompt title="点击展开或收起反例与讲解">${formatCounterText(it.prompt)}</div>
+      ${optsHTML}
+      <div class="ce-foot">
+        <button type="button" class="ce-toggle" data-ce-toggle aria-expanded="false">
+          <span data-ce-toggle-label>查看反例与讲解</span>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        ${jumpHTML}
+      </div>
+      <div class="ce-drawer" hidden>
+        ${isExam && it.answer ? `<div class="ce-ans-line"><span class="ce-ans-pill">参考答案</span><span>${esc(it.answer)}</span></div>` : ''}
+        <div class="ce-box ce-box--counter">
+          <div class="ce-box-title">${isExam ? '反例排除 / 特例构造' : '经典反例 / 特例'}</div>
+          ${counterBodyHTML}
+          ${noteHTML}
+        </div>
+        ${it.explain ? `<div class="ce-box ce-box--explain"><div class="ce-box-title">反例讲解与构造思路</div>${formatCounterText(it.explain)}</div>` : ''}
+      </div>
+    </article>`;
+  }
+
+  function counterHTML() {
+    if (typeof COUNTER_DATA === 'undefined') {
+      return '<div class="card empty" style="padding:36px 20px">正在加载反例大全…</div>';
+    }
+    const items = COUNTER_DATA.items || [];
+    const chapters = COUNTER_DATA.chapters || [];
+    const total = items.length;
+    const classicN = items.filter(x => x.type === 'classic').length;
+    const examN = items.filter(x => x.type === 'exam').length;
+    const doneN = items.filter(x => COUNTER_PROG.done.has(x.id)).length;
+    const starN = items.filter(x => COUNTER_PROG.star.has(x.id)).length;
+    const pct = total ? Math.round((doneN / total) * 100) : 0;
+
+    const chPills = [
+      `<button type="button" class="ce-pill${state.counterCh === 'all' ? ' is-on' : ''}" data-ce-ch="all">全部章节<span class="ce-cnt">${total}</span></button>`,
+      ...chapters.map(ch => {
+        const cnt = items.filter(x => x.ch === ch.id).length;
+        return `<button type="button" class="ce-pill${state.counterCh === ch.id ? ' is-on' : ''}" data-ce-ch="${esc(ch.id)}">${esc(ch.num)}、${esc(ch.short)}<span class="ce-cnt">${cnt}</span></button>`;
+      })
+    ].join('');
+
+    const modes = [
+      { id: 'all', label: '全部题型', cnt: total },
+      { id: 'classic', label: '经典反例', cnt: classicN },
+      { id: 'exam', label: '真题溯源', cnt: examN },
+      { id: 'todo', label: '只看未掌握', cnt: total - doneN },
+      { id: 'star', label: '★ 收藏', cnt: starN }
+    ];
+    const modePills = modes.map(m =>
+      `<button type="button" class="ce-pill${state.counterMode === m.id ? ' is-on' : ''}" data-ce-mode="${m.id}">${m.label}<span class="ce-cnt" data-ce-mode-cnt="${m.id}">${m.cnt}</span></button>`
+    ).join('');
+
+    const sectionsHTML = chapters.map(ch => {
+      const chItems = items.filter(x => x.ch === ch.id);
+      const secNames = [];
+      chItems.forEach(it => { if (!secNames.includes(it.section)) secNames.push(it.section); });
+      const secBlocks = secNames.map(secName => {
+        const list = chItems.filter(x => x.section === secName);
+        return `<div class="ce-sec" data-ce-sec>
+          <h3 class="ce-sec-title">${esc(secName)}</h3>
+          <div class="ce-list">${list.map(counterCardHTML).join('')}</div>
+        </div>`;
+      }).join('');
+      return `<section class="ce-ch" data-ce-ch-block="${esc(ch.id)}">
+        <div class="ce-ch-head">
+          <h2>${esc(ch.num)}、${esc(ch.title)}</h2>
+          <p>${esc(ch.desc || '')}</p>
+        </div>
+        ${secBlocks}
+      </section>`;
+    }).join('');
+
+    return `<header class="yearhero">
+        <div>
+          <p class="kicker">COUNTEREXAMPLES · 小崔说数 27 考研</p>
+          <h2>考研数学 · 反例大全</h2>
+          <p class="meta"><b>${classicN}</b> 条经典反例与特例 · <b>${examN}</b> 道真题溯源 ｜ 先看题目自行构造反例，点开核对反例与讲解</p>
+        </div>
+        <div class="ce-hero-act">
+          <div class="ce-prog">
+            <span>掌握进度 <b data-ce-done-num>${doneN}</b> / ${total}</span>
+            <span class="ce-prog-bar"><span class="ce-prog-fill" data-ce-prog-fill style="width:${pct}%"></span></span>
+          </div>
+          <div class="ce-hero-btns">
+            <button type="button" class="btn" data-ce-expand-all>全部展开</button>
+            <button type="button" class="btn" data-ce-collapse-all>全部收起</button>
+          </div>
+        </div>
+      </header>
+      <div class="card ce-toolbar">
+        <div class="ce-pills" role="group" aria-label="按章节筛选">${chPills}</div>
+        <div class="ce-row2">
+          <div class="ce-pills" role="group" aria-label="按题型与状态筛选">${modePills}</div>
+          <div class="ce-search-wrap">
+            <input type="search" class="ce-search" data-ce-search value="${esc(state.counterQuery)}" placeholder="搜索命题、函数、年份（如：狄利克雷、不可对角化、2025）…" aria-label="搜索反例">
+            <button type="button" class="ce-search-clear" data-ce-search-clear aria-label="清空搜索" ${state.counterQuery ? '' : 'hidden'}>×</button>
+          </div>
+        </div>
+      </div>
+      <div class="ce-statline">
+        <span data-ce-shown>显示 ${total} / ${total} 条</span>
+        <span>提示：点击题目文字或「查看反例与讲解」按钮均可展开 / 收起</span>
+      </div>
+      ${sectionsHTML}
+      <div class="card empty ce-empty" data-ce-empty hidden style="padding:34px 20px">没有符合当前筛选条件的反例，试试切换章节或清空搜索词。</div>`;
+  }
+
+  function updateCounterProgressUI() {
+    if (state.view !== 'counter' || typeof COUNTER_DATA === 'undefined') return;
+    const items = COUNTER_DATA.items || [];
+    const total = items.length;
+    const doneN = items.filter(x => COUNTER_PROG.done.has(x.id)).length;
+    const starN = items.filter(x => COUNTER_PROG.star.has(x.id)).length;
+    const pct = total ? Math.round((doneN / total) * 100) : 0;
+    const numEl = appEl.querySelector('[data-ce-done-num]');
+    if (numEl) numEl.textContent = String(doneN);
+    const fillEl = appEl.querySelector('[data-ce-prog-fill]');
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    const todoCnt = appEl.querySelector('[data-ce-mode-cnt="todo"]');
+    if (todoCnt) todoCnt.textContent = String(total - doneN);
+    const starCnt = appEl.querySelector('[data-ce-mode-cnt="star"]');
+    if (starCnt) starCnt.textContent = String(starN);
+  }
+
+  function applyCounterFilter() {
+    if (state.view !== 'counter') return;
+    const q = (state.counterQuery || '').trim().toLowerCase();
+    const cards = [...appEl.querySelectorAll('.ce-card')];
+    let shown = 0;
+    cards.forEach(card => {
+      const id = card.dataset.ceId;
+      const ch = card.dataset.ceCh;
+      const type = card.dataset.ceType;
+      let hide = false;
+      if (state.counterCh !== 'all' && ch !== state.counterCh) hide = true;
+      if (!hide) {
+        if (state.counterMode === 'classic' && type !== 'classic') hide = true;
+        else if (state.counterMode === 'exam' && type !== 'exam') hide = true;
+        else if (state.counterMode === 'todo' && COUNTER_PROG.done.has(id)) hide = true;
+        else if (state.counterMode === 'star' && !COUNTER_PROG.star.has(id)) hide = true;
+      }
+      if (!hide && q) {
+        const blob = card.dataset.ceQ || '';
+        const parts = q.split(/\s+/).filter(Boolean);
+        if (!parts.every(p => blob.includes(p))) hide = true;
+      }
+      card.hidden = hide;
+      if (!hide) shown++;
+    });
+    appEl.querySelectorAll('[data-ce-sec]').forEach(sec => {
+      const inner = [...sec.querySelectorAll('.ce-card')];
+      sec.hidden = inner.length > 0 && inner.every(c => c.hidden);
+    });
+    appEl.querySelectorAll('[data-ce-ch-block]').forEach(ch => {
+      const inner = [...ch.querySelectorAll('.ce-card')];
+      ch.hidden = inner.length > 0 && inner.every(c => c.hidden);
+    });
+    appEl.querySelectorAll('[data-ce-ch]').forEach(b => {
+      b.classList.toggle('is-on', b.dataset.ceCh === state.counterCh);
+    });
+    appEl.querySelectorAll('[data-ce-mode]').forEach(b => {
+      b.classList.toggle('is-on', b.dataset.ceMode === state.counterMode);
+    });
+    const shownEl = appEl.querySelector('[data-ce-shown]');
+    if (shownEl) shownEl.textContent = `显示 ${shown} / ${cards.length} 条`;
+    const emptyEl = appEl.querySelector('[data-ce-empty]');
+    if (emptyEl) emptyEl.hidden = shown > 0;
+    const clearBtn = appEl.querySelector('[data-ce-search-clear]');
+    if (clearBtn) clearBtn.hidden = !q;
+  }
+
+  function setCounterCardOpen(card, open) {
+    if (!card) return;
+    const drawer = card.querySelector('.ce-drawer');
+    const btn = card.querySelector('[data-ce-toggle]');
+    const lbl = card.querySelector('[data-ce-toggle-label]');
+    if (!drawer) return;
+    drawer.hidden = !open;
+    card.classList.toggle('is-open', open);
+    if (btn) btn.setAttribute('aria-expanded', String(open));
+    if (lbl) lbl.textContent = open ? '收起反例与讲解' : '查看反例与讲解';
+    if (open) {
+      card.querySelectorAll('.ce-opt.is-pick').forEach(opt => {
+        const isRight = opt.dataset.ceOpt && opt.dataset.ceOpt === opt.dataset.ceAns;
+        opt.classList.toggle('is-wrong', !isRight);
+      });
+    }
+  }
+
   /* ── 主渲染 ── */
   // 复用已渲染好的 DOM 节点：切回同一年时既不重建页面，也不重排公式
   let renderToken = 0;
@@ -3693,11 +3972,13 @@
 
   const cacheKeyOf = () => state.view === 'stats'
     ? `stats|${state.statsSubject}|${statsChartWidth()}`
-    : state.view === 'mock'
-      ? `mock|${state.mockSubject}|${state.paper}|${state.paper ? '' : `${state.mockSet || 'all'}|${state.mockTodo ? 1 : 0}`}`
-      : state.view === 'supp'
-        ? `supp|${state.year}|${state.suppSubject || 1}`
-        : `${state.view}|${state.year}`;
+    : state.view === 'counter'
+      ? 'counter'
+      : state.view === 'mock'
+        ? `mock|${state.mockSubject}|${state.paper}|${state.paper ? '' : `${state.mockSet || 'all'}|${state.mockTodo ? 1 : 0}`}`
+        : state.view === 'supp'
+          ? `supp|${state.year}|${state.suppSubject || 1}`
+          : `${state.view}|${state.year}`;
 
   // 难度 / 重点筛选只改显隐，不重建页面
   function applyFilter() {
@@ -3727,7 +4008,7 @@
 
   // 错题本 / 成绩统计会跨年份取题，涉及的年份都要先载入
   function neededYears() {
-    if (state.view === 'mock') return [];
+    if (state.view === 'mock' || state.view === 'counter') return [];
     if (state.view === 'stats') {
       const years = [...new Set(Object.keys(SCORES).map(k => Number(k.split('-')[0])))];
       return years.filter(y => ALL_YEARS.includes(y));
@@ -3739,6 +4020,20 @@
 
   function render() {
     const token = ++renderToken;
+    // 反例大全数据按需懒加载
+    if (state.view === 'counter' && typeof COUNTER_DATA === 'undefined') {
+      document.documentElement.dataset.loading = 'true';
+      appEl.innerHTML = `<div class="card empty" style="padding:36px 20px">正在加载反例大全（67 条），请稍候…</div>`;
+      ensureCounterData().then(() => {
+        document.documentElement.dataset.loading = '';
+        if (token === renderToken) render();
+      }, () => {
+        document.documentElement.dataset.loading = '';
+        if (token !== renderToken) return;
+        appEl.innerHTML = `<div class="card empty">反例大全数据加载失败，请检查网络后重试。<div style="margin-top:14px"><button class="btn primary" type="button" data-retry-render>重新加载</button></div></div>`;
+      });
+      return;
+    }
     // 模拟卷题库按需加载，加载完再真正渲染一次
     if (needMockData() && typeof MOCK_PAPERS === 'undefined') {
       document.documentElement.dataset.loading = 'true';
@@ -3835,12 +4130,17 @@
       else if (state.view === 'wrong') appEl.innerHTML = wrongHTML();
       else if (state.view === 'stats') { appEl.innerHTML = statsHTML(); bindStatsCharts(); }
       else if (state.view === 'mock') appEl.innerHTML = state.paper ? mockPaperHTML(state.paper, state.mockSubject) : mockHTML();
+      else if (state.view === 'counter') appEl.innerHTML = counterHTML();
       else appEl.innerHTML = suppHTML();
       renderMath();
       VIEW_CACHE.set(cacheKey, { nodes: [...appEl.childNodes], pageItems: PAGE_ITEMS.slice() });
       if (VIEW_CACHE.size > VIEW_CACHE_MAX) VIEW_CACHE.delete(VIEW_CACHE.keys().next().value);
     }
     applyFilter();
+    if (state.view === 'counter') {
+      updateCounterProgressUI();
+      applyCounterFilter();
+    }
 
     modulesEl.querySelectorAll('.mod').forEach(b => {
       b.setAttribute('aria-pressed', String(b.dataset.view === state.view));
@@ -4658,6 +4958,99 @@
       state.keyOnly = false;
       render();
       scrollTop();
+      return;
+    }
+
+    // 反例大全：展开/收起、选项自测、筛选、收藏、已掌握
+    const ceToggle = e.target.closest('[data-ce-toggle]');
+    if (ceToggle) {
+      const card = ceToggle.closest('.ce-card');
+      const drawer = card && card.querySelector('.ce-drawer');
+      if (card && drawer) setCounterCardOpen(card, drawer.hidden);
+      return;
+    }
+    const cePrompt = e.target.closest('[data-ce-prompt]');
+    if (cePrompt) {
+      const sel = window.getSelection ? String(window.getSelection()) : '';
+      if (sel) return;
+      const card = cePrompt.closest('.ce-card');
+      const drawer = card && card.querySelector('.ce-drawer');
+      if (card && drawer) setCounterCardOpen(card, drawer.hidden);
+      return;
+    }
+    const ceOpt = e.target.closest('[data-ce-opt]');
+    if (ceOpt) {
+      const card = ceOpt.closest('.ce-card');
+      if (!card) return;
+      const wasPick = ceOpt.classList.contains('is-pick');
+      card.querySelectorAll('.ce-opt').forEach(b => {
+        b.classList.remove('is-pick', 'is-wrong');
+        b.setAttribute('aria-pressed', 'false');
+      });
+      if (!wasPick) {
+        ceOpt.classList.add('is-pick');
+        ceOpt.setAttribute('aria-pressed', 'true');
+        if (card.classList.contains('is-open')) {
+          const isRight = ceOpt.dataset.ceOpt && ceOpt.dataset.ceOpt === ceOpt.dataset.ceAns;
+          ceOpt.classList.toggle('is-wrong', !isRight);
+        }
+      }
+      return;
+    }
+    const ceStar = e.target.closest('[data-ce-star]');
+    if (ceStar) {
+      const id = ceStar.dataset.ceStar;
+      const on = !COUNTER_PROG.star.has(id);
+      if (on) COUNTER_PROG.star.add(id); else COUNTER_PROG.star.delete(id);
+      saveCounterProg();
+      ceStar.classList.toggle('is-star', on);
+      ceStar.setAttribute('aria-pressed', String(on));
+      ceStar.textContent = on ? '★ 已收藏' : '☆ 收藏';
+      updateCounterProgressUI();
+      if (state.counterMode === 'star') applyCounterFilter();
+      return;
+    }
+    const ceDone = e.target.closest('[data-ce-done]');
+    if (ceDone) {
+      const id = ceDone.dataset.ceDone;
+      const on = !COUNTER_PROG.done.has(id);
+      if (on) COUNTER_PROG.done.add(id); else COUNTER_PROG.done.delete(id);
+      saveCounterProg();
+      const card = ceDone.closest('.ce-card');
+      if (card) card.classList.toggle('is-done', on);
+      ceDone.classList.toggle('is-done', on);
+      ceDone.setAttribute('aria-pressed', String(on));
+      ceDone.textContent = on ? '✓ 已掌握' : '未掌握';
+      updateCounterProgressUI();
+      if (state.counterMode === 'todo') applyCounterFilter();
+      return;
+    }
+    const ceCh = e.target.closest('[data-ce-ch]');
+    if (ceCh) {
+      state.counterCh = ceCh.dataset.ceCh;
+      applyCounterFilter();
+      return;
+    }
+    const ceMode = e.target.closest('[data-ce-mode]');
+    if (ceMode) {
+      state.counterMode = ceMode.dataset.ceMode;
+      applyCounterFilter();
+      return;
+    }
+    if (e.target.closest('[data-ce-expand-all]')) {
+      appEl.querySelectorAll('.ce-card').forEach(c => { if (!c.hidden) setCounterCardOpen(c, true); });
+      return;
+    }
+    if (e.target.closest('[data-ce-collapse-all]')) {
+      appEl.querySelectorAll('.ce-card').forEach(c => setCounterCardOpen(c, false));
+      return;
+    }
+    if (e.target.closest('[data-ce-search-clear]')) {
+      state.counterQuery = '';
+      const inp = appEl.querySelector('[data-ce-search]');
+      if (inp) { inp.value = ''; inp.focus(); }
+      applyCounterFilter();
+      return;
     }
   });
 
@@ -4750,6 +5143,12 @@
       refreshMockStats();
       return;
     }
+    const ceSearch = e.target.closest('[data-ce-search]');
+    if (ceSearch) {
+      state.counterQuery = ceSearch.value || '';
+      applyCounterFilter();
+      return;
+    }
     const inp = e.target.closest('[data-score-big], [data-qbig]');
     if (!inp) return;
     const ctx = cardScoreCtx(inp);
@@ -4804,6 +5203,12 @@
       const n = Number(mockInp.dataset.mockBig);
       const v = ctx.mock.big[n];
       mockInp.value = v === undefined ? '' : fmtScore(v);
+      return;
+    }
+    const ceSearch = e.target.closest('[data-ce-search]');
+    if (ceSearch) {
+      state.counterQuery = ceSearch.value || '';
+      applyCounterFilter();
       return;
     }
     const inp = e.target.closest('[data-score-big], [data-qbig]');
@@ -5007,7 +5412,7 @@
   const SYNC_BANNER_KEY = 'kaoyanMath.sync.banner';
   const SYNC_HUB_URL = 'https://kaoyan.feikntn111.com/math/';
   const SYNC_MATH_URL = 'https://math.feikntn111.com/';
-  const SYNC_KEYS = [SCORE_STORE_KEY, MOCK_KEY, WRONG_KEY, NOTE_KEY, TIMER_KEY, YEAR_DONE_KEY];
+  const SYNC_KEYS = [SCORE_STORE_KEY, MOCK_KEY, WRONG_KEY, NOTE_KEY, TIMER_KEY, YEAR_DONE_KEY, COUNTER_STORE_KEY];
 
   const b64encode = str => {
     const bytes = new TextEncoder().encode(str);
@@ -5151,6 +5556,23 @@
     try { if (data[NOTE_KEY]) res.extra += mergeSimpleObjStore(NOTE_KEY, JSON.parse(data[NOTE_KEY])); } catch (e) {}
     try { if (data[TIMER_KEY]) res.extra += mergeSimpleObjStore(TIMER_KEY, JSON.parse(data[TIMER_KEY])); } catch (e) {}
     try { if (data[YEAR_DONE_KEY]) res.extra += mergeSimpleObjStore(YEAR_DONE_KEY, JSON.parse(data[YEAR_DONE_KEY])); } catch (e) {}
+    try {
+      if (data[COUNTER_STORE_KEY]) {
+        const inc = JSON.parse(data[COUNTER_STORE_KEY]);
+        if (inc && typeof inc === 'object') {
+          const cur = readStore(COUNTER_STORE_KEY, { done: [], star: [] }) || {};
+          const doneSet = new Set(Array.isArray(cur.done) ? cur.done : []);
+          const starSet = new Set(Array.isArray(cur.star) ? cur.star : []);
+          let c = 0;
+          for (const x of Array.isArray(inc.done) ? inc.done : []) { if (typeof x === 'string' && !doneSet.has(x)) { doneSet.add(x); c++; } }
+          for (const x of Array.isArray(inc.star) ? inc.star : []) { if (typeof x === 'string' && !starSet.has(x)) { starSet.add(x); c++; } }
+          if (c) {
+            localStorage.setItem(COUNTER_STORE_KEY, JSON.stringify({ done: [...doneSet], star: [...starSet] }));
+            res.extra += c;
+          }
+        }
+      }
+    } catch (e) {}
     return res;
   }
 
