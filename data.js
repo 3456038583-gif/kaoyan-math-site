@@ -2,7 +2,7 @@
 const R = String.raw;
 const PAPERS = {};
 const AVAILABLE_YEARS = [2010, 2011];
-const ALL_YEARS = Array.from({ length: 17 }, (_, i) => 2010 + i);
+const ALL_YEARS = Array.from({ length: 18 }, (_, i) => 2010 + i);
 const SUBJ = { 1: '数学一', 2: '数学二', 3: '数学三' };
 
 /* 题目构造器：各年份数据文件共用 */
@@ -13,14 +13,14 @@ const LIVE_YEARS = ALL_YEARS.slice();
 const YEAR_INFO = {
   2010: 69, 2011: 69, 2012: 69, 2013: 69, 2014: 69, 2015: 69, 2016: 69,
   2017: 69, 2018: 69, 2019: 69, 2020: 69, 2021: 66, 2022: 66, 2023: 66,
-  2024: 66, 2025: 66, 2026: 66
+  2024: 66, 2025: 66, 2026: 66, 2027: 66
 };
 
 /* 按年懒加载：首屏只载当年，其余年份用到时再注入 <script>。
    2010/2011 的元数据就在本文件里，只有试卷数据需要另载。 */
 const LOADED_YEARS = new Set();
 const YEAR_LOADS = new Map();
-const YEAR_FILES = y => (y >= 2012 ? [`/data${y}.js?v=20261214b`, `/meta${y}.js`] : [`/data${y}.js?v=20261214b`]);
+const YEAR_FILES = y => (y >= 2012 ? [`/data${y}.js?v=20261220a`, `/meta${y}.js?v=20261220a`] : [`/data${y}.js?v=20261220a`]);
 
 function loadScriptOnce(src) {
   return new Promise((resolve, reject) => {

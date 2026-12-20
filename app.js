@@ -624,6 +624,7 @@
   // 因此先做归一化精确匹配，再对选择题要求选项一致、对填空/解答要求高度相似。
   function stemsMatch(a, b) {
     if (!!a.o !== !!b.o) return false;
+    if (a.o && b.o && a.a && b.a && String(a.a).trim() !== String(b.a).trim()) return false;
     const na = normText(a.x), nb = normText(b.x);
     if (na === nb) return true;
     if (a.o && b.o) {
@@ -2814,7 +2815,11 @@
       })
       .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const sameTagHTML = sameList.length > 1
-      ? `<span class="same-tag" title="同年同题：${sameList.map(([s, n]) => `${SUBJ[s]}第 ${n} 题`).join('，')}">同题 ${sameList.map(([s, n]) => `${shortSubj(s)}${n}`).join(' · ')}</span>`
+      ? `<span class="same-tag" title="同年同题：${sameList.map(([s, n]) => `${SUBJ[s]}第 ${n} 题`).join('，')}（点击可跳转）">同题 ${sameList.map(([s, n]) => (
+        s === subject && n === q.n
+          ? `<span class="same-cur">${shortSubj(s)}${n}</span>`
+          : `<a class="same-link" href="?year=${year}&view=m${s}#q-${year}-${s}-${n}" data-jump="${year},${s},${n}" title="跳转到 ${year} 年${SUBJ[s]}第 ${n} 题">${shortSubj(s)}${n}</a>`
+      )).join('<span class="same-dot" aria-hidden="true">·</span>')}</span>`
       : '';
     return `<article class="qcard${key ? ' is-key' : ''}" id="q-${year}-${subject}-${q.n}" data-lv="${lv}"${key ? ' data-key="1"' : ''}>
       <div class="qhead">
@@ -3112,7 +3117,7 @@
           <button class="btn primary" type="button" data-pdf="${paperPath(year, subject, 'paper')}" data-pdf-title="${year} 年${SUBJ[subject]}试卷">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/><path d="M6 9h4M6 11.5h4"/></svg>试卷 PDF</button>
           <button class="btn" type="button" data-pdf="${paperPath(year, subject, 'sol')}" data-pdf-title="${year} 年${SUBJ[subject]}解析">解析 PDF</button>
-          <button class="btn" type="button" data-pdf="${reviewPath(year)}" data-pdf-title="${year} 年真题评价 & 重点题">真题评价</button>
+          ${year <= 2026 ? `<button class="btn" type="button" data-pdf="${reviewPath(year)}" data-pdf-title="${year} 年真题评价 & 重点题">真题评价</button>` : ''}
           ${biliReviewURL(year, subject) ? `<a class="btn bilibtn" href="${biliReviewURL(year, subject)}" target="_blank" rel="noopener noreferrer" title="${year} 年${SUBJ[subject]}真题点评（第 1 P）">${BILI_ICON}视频讲解</a>` : ''}
         </div>
       </header>
@@ -3195,10 +3200,10 @@
           <h2>${year} 年重点题</h2>
           <p class="meta"><b>${groups.length}</b> 组 · <b>${total}</b> 题 · 同一考点跨卷对比${total < rawTotal ? ' · 同题已合并' : ''}</p>
         </div>
-        <div class="pdfbtns">
+        ${year <= 2026 ? `<div class="pdfbtns">
           <button class="btn primary" type="button" data-pdf="${reviewPath(year)}" data-pdf-title="${year} 年真题评价 & 重点题">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/><path d="M6 9h4M6 11.5h4"/></svg>重点题 PDF</button>
-        </div>
+        </div>` : ''}
       </header>
       <section class="section">
         <div class="sec-head"><h2>按考点精析</h2><div class="paper-tools">${qScaleControlHTML()}</div></div>

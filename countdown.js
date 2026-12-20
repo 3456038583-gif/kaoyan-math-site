@@ -1,10 +1,10 @@
-/* 27 考研初试倒计时 + 全站多主题引擎 + 专注番茄钟 + 快捷命令面板 (Cmd/Ctrl+K)
+/* 28 考研初试倒计时 + 全站多主题引擎 + 专注番茄钟 + 快捷命令面板 (Cmd/Ctrl+K)
  * 全站 336 个页面共用：零外部依赖，所有偏好存 localStorage，不改动原有做题数据。
  */
 (function () {
-  var TARGET = new Date('2026-12-19T08:30:00+08:00');
-  var LABEL = '27 考研初试';
-  var DATE_TEXT = '2026.12.19';
+  var TARGET = new Date('2027-12-18T08:30:00+08:00');
+  var LABEL = '28 考研初试';
+  var DATE_TEXT = '2027.12.18';
 
   var THEME_KEY = 'kaoyan.theme.v1';
   var FS_KEY = 'kaoyan.fontsize.v1';
@@ -643,9 +643,9 @@
     }
     var mathBase = isStandalone ? '/' : '/math/';
     var ITEMS = [
-      { label: '数学一 · 历年真题', sub: '2010–2026', url: mathBase + '?view=m1' },
-      { label: '数学二 · 历年真题', sub: '2010–2026', url: mathBase + '?view=m2' },
-      { label: '数学三 · 历年真题', sub: '2010–2026', url: mathBase + '?view=m3' },
+      { label: '数学一 · 历年真题', sub: '2010–2027', url: mathBase + '?view=m1' },
+      { label: '数学二 · 历年真题', sub: '2010–2027', url: mathBase + '?view=m2' },
+      { label: '数学三 · 历年真题', sub: '2010–2027', url: mathBase + '?view=m3' },
       { label: '数学 · 92 套成套模拟卷', sub: '李林 / 张宇 / 崔命 / 郭伟 / 周洋鑫', url: mathBase + '?view=mock' },
       { label: '数学 · 反例大全（67 条）', sub: '小崔说数 · 经典反例 + 真题溯源', url: mathBase + '?view=counter' },
       { label: '数学 · 错题本', sub: 'Wrong Book', url: mathBase + '?view=wrong' },
@@ -656,9 +656,9 @@
       ITEMS = [
         { label: '首页 · 考研资料总库', sub: 'Home', url: '/' }
       ].concat(ITEMS, [
-        { label: '考研英语（英一 / 英二真题与作文）', sub: '38 套 + 作文', url: '/exam/' },
+        { label: '考研英语（英一 / 英二真题与作文）', sub: '40 套 + 作文', url: '/exam/' },
         { label: '英语一 · 答案速查（一刷 / 二刷）', sub: 'Quick Check', url: '/english/' },
-        { label: '考研政治（真题 / 27 肖八 / 27 肖四）', sub: '17年 + 8套 + 4套', url: '/politics/' },
+        { label: '考研政治（真题 / 27 肖八 / 27 肖四）', sub: '18年 + 8套 + 4套', url: '/politics/' },
         { label: '政治 · 2027 肖四终极预测（4 套）', sub: 'Xiao4', url: '/politics/xiao4-1' },
         { label: '政治 · 2027 肖四大题背诵提纲 & 时政补漏', sub: '20 题 + 17 题', url: '/politics/xiao4-memo' },
         { label: '政治 · 2027 肖四大牙大题带背（按题型整理）', sub: '马原/新思想/史纲/思修', url: '/politics/xiao4-daya' },

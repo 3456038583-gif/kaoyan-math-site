@@ -2147,8 +2147,11 @@ body.tzoom-open { overflow: hidden; }
 }
 :root[data-theme="dark"] .qvlink { --vl-bg: #2c1a21; --vl-bd: #4d2b37; --vl-fg: #e08aa0; }
 :root[data-theme="dark"] .bilibtn:hover { border-color: #e08aa0; color: #e08aa0; }
-/* 同题标签：同年其他试卷里也出现了这道题 */
+/* 同题标签：同年其他试卷里也出现了这道题，点击可直达对应科目原题 */
 .same-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-size: 10px;
   line-height: 1.6;
   padding: 1px 7px;
@@ -2157,6 +2160,24 @@ body.tzoom-open { overflow: hidden; }
   color: var(--accent);
   background: var(--accent-soft);
   white-space: nowrap;
+}
+.same-tag .same-cur { font-weight: 700; }
+.same-tag .same-dot { opacity: .55; margin: 0 1px; }
+.same-tag .same-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  border-radius: 4px;
+  padding: 0 2px;
+  transition: background .15s, color .15s;
+}
+.same-tag .same-link:hover,
+.same-tag .same-link:focus-visible {
+  background: var(--accent);
+  color: var(--accent-ink, #fff);
+  text-decoration: none;
+  outline: none;
 }
 .stars {
   margin-left: auto;
@@ -3717,7 +3738,7 @@ html[data-loading="true"] #app::after {
   letter-spacing: .04em;
 }
 </style>
-<script src="countdown.js?v=20261214e" defer></script>
+<script src="countdown.js?v=20261220a" defer></script>
 <script id="ky-theme-init">(function(){try{var t=localStorage.getItem('kaoyan.theme.v1'),f=localStorage.getItem('kaoyan.fontsize.v1'),qs=Number(localStorage.getItem('kaoyanMath.qscale.v1')),r=document.documentElement;if(t&&t!=='classic'){r.setAttribute('data-style',t);r.setAttribute('data-theme',(t==='glass'||t==='sage'||t==='eink')?'light':'dark');}if(f&&f!=='md')r.setAttribute('data-fontsize',f);if(qs>=90&&qs<=150&&qs!==100){r.setAttribute('data-qscale','1');r.style.setProperty('--qscale',(qs/100).toFixed(2));r.style.setProperty('--qscale-pad',(1+(qs-100)/200).toFixed(3));if(qs>100){var ex=qs-100,mp=Math.round(1080+ex*18),gt=Math.max(36,Math.round(112-ex*2.4));r.setAttribute('data-qscale-wide','1');r.style.setProperty('--qpage-max','min('+mp+'px, calc(100% - '+gt+'px))');}}}catch(e){}})();</script>
 </head>
 <body>
@@ -3726,9 +3747,9 @@ html[data-loading="true"] #app::after {
   <header class="masthead">
     <div class="seal">数</div>
     <div>
-      <p class="kicker">KAOYAN MATH · 2010—2026</p>
+      <p class="kicker">KAOYAN MATH · 2010—2027</p>
       <h1>考研数学</h1>
-      <p class="sub">数一 · 数二 · 数三 ｜ 逐题 LaTeX 还原 · 难度星级 · 考点标注 ｜ <b>已上线 2010—2026</b></p>
+      <p class="sub">数一 · 数二 · 数三 ｜ 逐题 LaTeX 还原 · 难度星级 · 考点标注 ｜ <b>已上线 2010—2027</b></p>
     </div>
     <div class="headlinks">
       <a class="ghlink" href="https://github.com/3456038583-gif/kaoyan-math-site" target="_blank" rel="noopener noreferrer" title="在 GitHub 上查看项目源码" aria-label="在 GitHub 上查看项目源码">
@@ -3750,9 +3771,9 @@ html[data-loading="true"] #app::after {
     <div class="navinner">
       <nav class="modules" id="modules" aria-label="板块">
         <div class="modgroup modgroup--papers" role="group" aria-label="分科真题">
-          <button class="mod" type="button" data-view="m1" aria-pressed="true">数学一真题<span class="cnt">17年</span></button>
-          <button class="mod" type="button" data-view="m2" aria-pressed="false">数学二真题<span class="cnt">17年</span></button>
-          <button class="mod" type="button" data-view="m3" aria-pressed="false">数学三真题<span class="cnt">17年</span></button>
+          <button class="mod" type="button" data-view="m1" aria-pressed="true">数学一真题<span class="cnt">18年</span></button>
+          <button class="mod" type="button" data-view="m2" aria-pressed="false">数学二真题<span class="cnt">18年</span></button>
+          <button class="mod" type="button" data-view="m3" aria-pressed="false">数学三真题<span class="cnt">18年</span></button>
         </div>
         <div class="modgroup modgroup--tools" role="group" aria-label="工具">
           <button class="mod" type="button" data-view="key" aria-pressed="false">重点题</button>
@@ -3818,10 +3839,10 @@ html[data-loading="true"] #app::after {
 <script src="vendor/katex/katex.min.js"></script>
 <script src="vendor/katex/contrib/auto-render.min.js"></script>
 <!-- 年份数据按需加载（data.js 里的 loadYear），首屏不再一次性拉 30 个脚本 -->
-<script src="data.js?v=20261214b"></script>
-<script src="supp.js"></script>
-<!-- 各年份重点题/补充真题的题目清单：年份条要显示全部 17 年的完成情况，不必为此载入 17 年题库 -->
-<script src="keymap.js"></script>
-<script src="app.js?v=20261214e"></script>
+<script src="data.js?v=20261220a"></script>
+<script src="supp.js?v=20261220a"></script>
+<!-- 各年份重点题/补充真题的题目清单：年份条要显示全部 18 年的完成情况，不必为此载入 18 年题库 -->
+<script src="keymap.js?v=20261220a"></script>
+<script src="app.js?v=20261220a"></script>
 </body>
 </html>
