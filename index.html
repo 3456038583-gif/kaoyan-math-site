@@ -947,6 +947,47 @@ main { padding-top: 24px; }
   white-space: nowrap;
 }
 .copybtn:hover { border-color: var(--accent); color: var(--accent); }
+.diffref {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid var(--line-strong);
+  background: var(--mask);
+  color: var(--ink-2, var(--ink));
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.diffref:hover,
+.diffref:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+}
+.diffref.is-first {
+  border-color: var(--mid);
+  background: var(--mid-soft);
+  color: var(--mid);
+  font-weight: 600;
+}
+.diffref.is-first:hover,
+.diffref.is-first:focus-visible {
+  background: var(--mid);
+  color: var(--accent-ink, #fff);
+}
+.diffref.is-empty {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--sans);
+  cursor: default;
+}
 .scorefoot {
   display: flex;
   align-items: center;
@@ -2163,6 +2204,13 @@ body.tzoom-open { overflow: hidden; }
 }
 .same-tag .same-cur { font-weight: 700; }
 .same-tag .same-dot { opacity: .55; margin: 0 1px; }
+.same-tag .same-pts {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 9px;
+  opacity: .78;
+  margin-left: 2px;
+}
 .same-tag .same-link {
   color: inherit;
   text-decoration: underline;
@@ -2222,6 +2270,39 @@ body.tzoom-open { overflow: hidden; }
 .qscore input::placeholder { color: var(--line-strong); font-weight: 500; }
 .qscore input.has-val { border-color: var(--accent); color: var(--accent); }
 .qscore-max { font-family: var(--mono); font-size: 10px; color: var(--muted); white-space: nowrap; }
+.qscore-ref {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.35;
+  padding: 2px 6px;
+  margin-left: 3px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.qscore-ref:hover,
+.qscore-ref:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+}
+.qscore-ref.is-first {
+  border-color: var(--mid);
+  background: var(--mid-soft);
+  color: var(--mid);
+  font-weight: 600;
+}
+.qscore-ref.is-first:hover,
+.qscore-ref.is-first:focus-visible {
+  background: var(--mid);
+  color: var(--accent-ink, #fff);
+}
 /* 选填题的对/错标记：点 ✓ 或 ✗ 记录，再点一次取消 */
 .qjudge {
   display: inline-flex;
@@ -2855,7 +2936,7 @@ footer .mono { font-family: var(--mono); }
   .ctbtn { justify-content: center; }
   .seal { width: 44px; height: 44px; font-size: 23px; }
   .qcard { padding: 14px 14px 12px; }
-  .qscore { padding-left: 6px; gap: 4px; }
+  .qscore { padding-left: 6px; gap: 4px; flex-wrap: wrap; }
   .qscore input { width: 46px; height: 23px; }
   .qtext { font-size: 14px; }
   .yearhero { align-items: flex-start; }
@@ -2872,7 +2953,7 @@ footer .mono { font-family: var(--mono); }
   .bigq { order: 1; }
   .biginput { order: 2; }
   .bigmeta { order: 3; flex: 1 0 100%; padding-left: 35px; white-space: normal; }
-  .copybtn { order: 4; margin-left: 35px; }
+  .copybtn, .diffref { order: 4; margin-left: 35px; }
   .scorefoot-btns { margin-left: 0; width: 100%; }
   .stat { padding: 9px 10px; }
   .stat-value { font-size: 21px; }
@@ -3215,7 +3296,8 @@ html[data-qscale="1"] .qgroup-head h3 { font-size: calc(17px * var(--qscale-pad,
 html[data-exam-mode="1"] .qcard .qmeta,
 html[data-exam-mode="1"] .qcard .stars,
 html[data-exam-mode="1"] .qcard .chip:not(.mod-tag),
-html[data-exam-mode="1"] .qcard .same-tag { display: none !important; }
+html[data-exam-mode="1"] .qcard .same-tag,
+html[data-exam-mode="1"] .qcard .qscore-ref { display: none !important; }
 
 /* ── 单题笔记抽屉 & 键盘焦点 ── */
 .qnote-btn.has-note {
@@ -3843,6 +3925,6 @@ html[data-loading="true"] #app::after {
 <script src="supp.js?v=20261221a"></script>
 <!-- 各年份重点题/补充真题的题目清单：年份条要显示全部 18 年的完成情况，不必为此载入 18 年题库 -->
 <script src="keymap.js?v=20261221a"></script>
-<script src="app.js?v=20261220a"></script>
+<script src="app.js?v=20261225a"></script>
 </body>
 </html>

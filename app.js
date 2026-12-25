@@ -233,6 +233,35 @@
     return Number.isInteger(r) ? String(r) : r.toFixed(1);
   };
 
+  // 异分同题（同一道大题在不同科目里满分不同，如 2026/2027 数一17 为 10 分、数二19/数三19 为 12 分）：
+  // 单独记录该题组「第一次记录的分数」，以便在其他满分不同的科目旁展示参考分。
+  const FIRST_SCORE_KEY = 'kaoyanMath.firstScore.v1';
+  const FIRST_SCORES = {};
+  (function loadFirstScores() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(FIRST_SCORE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      for (const [k, rec] of Object.entries(raw)) {
+        if (!/^\d{4}:(?:\d+-\d+,)*\d+-\d+$/.test(k) || !rec || typeof rec !== 'object') continue;
+        const s = Number(rec.s), n = Number(rec.n), v = Number(rec.v), m = Number(rec.m);
+        if (![1, 2, 3].includes(s) || !(n >= 1) || !Number.isFinite(v) || !(m > 0)) continue;
+        FIRST_SCORES[k] = {
+          s,
+          n,
+          v: Math.min(m, Math.max(0, v)),
+          m,
+          at: Number(rec.at) || 0
+        };
+      }
+    } catch (e) { /* 隐私模式或存储损坏时忽略 */ }
+  })();
+  const saveFirstScores = () => {
+    try {
+      if (Object.keys(FIRST_SCORES).length) localStorage.setItem(FIRST_SCORE_KEY, JSON.stringify(FIRST_SCORES));
+      else localStorage.removeItem(FIRST_SCORE_KEY);
+    } catch (e) { /* 隐私模式忽略 */ }
+  };
+
   /* ── 模拟卷：2021 年后的题型结构，名称和分数都由用户填写 ── */
   const MOCK_KEY = 'kaoyanMath.mocks.v1';
   const MOCK_KIND = n => n <= 10 ? 'choice' : n <= 16 ? 'fill' : 'big';
@@ -657,17 +686,20 @@
 
   function sameQuestionHint(year, subject, q) {
     const kind = qKind(year, q.n);
+    const max = qMax(year, q.n);
     const parts = otherSameQuestions(year, subject, q).map(o => {
       const rec = scoreRec(year, o.subject);
       const val = rec ? (kind === 'big' ? rec.big[o.q.n] : rec.sel[o.q.n]) : undefined;
-      if (val === undefined) return `${shortSubj(o.subject)} ${o.q.n}`;
-      if (kind === 'big') return `${shortSubj(o.subject)} ${o.q.n}（${fmtScore(val)} 分）`;
+      const oMax = qMax(year, o.q.n);
+      const diffMax = oMax !== max;
+      if (val === undefined) return `${shortSubj(o.subject)} ${o.q.n}${diffMax ? `（满分 ${oMax} 分）` : ''}`;
+      if (kind === 'big') return `${shortSubj(o.subject)} ${o.q.n}（${fmtScore(val)}${diffMax ? `/${oMax}` : ''} 分）`;
       return `${shortSubj(o.subject)} ${o.q.n}（${val === 1 ? '对' : '错'}）`;
     });
     return parts.length ? ` · 同题 ${parts.join('、')}` : '';
   }
 
-  // 同题成绩始终共用一个值：任何一科改了，其他科目的同一道题跟着改
+  // 同题列表（同一题型，供同题计时等使用）
   function sameQuestionTargets(year, subject, n) {
     const q = getQ(year, subject, n);
     if (!q) return [];
@@ -677,10 +709,173 @@
       .map(o => ({ subject: o.subject, n: o.q.n }));
   }
 
-  // value 为 undefined 表示取消标记 / 清空该题
+  // 同题且满分一致才自动同步分数；满分不同的大题（如 2026/2027 数一17 10分 vs 数二/三19 12分）分开记分
+  function sameScoreTargets(year, subject, n) {
+    const max = qMax(year, n);
+    return sameQuestionTargets(year, subject, n)
+      .filter(t => qMax(year, t.n) === max);
+  }
+
+  function diffMaxTargets(year, subject, n) {
+    if (qKind(year, n) !== 'big') return [];
+    const max = qMax(year, n);
+    return sameQuestionTargets(year, subject, n)
+      .filter(t => qMax(year, t.n) !== max);
+  }
+
+  // 异分同题组的规范 key（如 "2027:1-17,2-19,3-19"）；满分全一致时返回 null
+  function diffMaxGroup(year, subject, n) {
+    if (qKind(year, n) !== 'big') return null;
+    const peers = sameQuestionTargets(year, subject, n);
+    if (!peers.length) return null;
+    const all = [{ subject, n }, ...peers];
+    const maxes = new Set(all.map(p => qMax(year, p.n)));
+    if (maxes.size <= 1) return null;
+    all.sort((a, b) => a.subject - b.subject || a.n - b.n);
+    const key = `${year}:${all.map(p => `${p.subject}-${p.n}`).join(',')}`;
+    return { key, all };
+  }
+
+  // 记录/维护异分同题组「第一次记录的分数」
+  function updateFirstScore(year, subject, n, value) {
+    const g = diffMaxGroup(year, subject, n);
+    if (!g) return false;
+    const cur = FIRST_SCORES[g.key];
+    const max = qMax(year, n);
+    let changed = false;
+
+    if (value !== undefined) {
+      if (!cur) {
+        // 若已有异分同题提前记录过分数（如升级前的旧数据），以该已有记录作为首记来源
+        const existingDiff = g.all
+          .filter(p => qMax(year, p.n) !== max)
+          .map(p => {
+            const r = scoreRec(year, p.subject);
+            const rv = r ? r.big[p.n] : undefined;
+            return rv === undefined ? null : { s: p.subject, n: p.n, v: rv, m: qMax(year, p.n), touched: r.touched !== false };
+          })
+          .filter(Boolean);
+        const prior = existingDiff.find(x => x.touched) || existingDiff[0];
+        FIRST_SCORES[g.key] = prior
+          ? { s: prior.s, n: prior.n, v: prior.v, m: prior.m, at: Date.now() }
+          : { s: subject, n, v: value, m: max, at: Date.now() };
+        changed = true;
+      } else {
+        const curRec = scoreRec(year, cur.s);
+        const curLive = curRec ? curRec.big[cur.n] : undefined;
+        if ((cur.s === subject && cur.n === n) || qMax(year, cur.n) === max) {
+          if (cur.v !== value || cur.m !== max) {
+            cur.v = value;
+            cur.m = max;
+            changed = true;
+          }
+        } else if (curLive === undefined) {
+          FIRST_SCORES[g.key] = { s: subject, n, v: value, m: max, at: Date.now() };
+          changed = true;
+        }
+      }
+    } else if (cur && ((cur.s === subject && cur.n === n) || qMax(year, cur.n) === max)) {
+      let fallback = null;
+      for (const p of g.all) {
+        if (qMax(year, p.n) === max) continue;
+        const r = scoreRec(year, p.subject);
+        const rv = r ? r.big[p.n] : undefined;
+        if (rv !== undefined) {
+          fallback = { s: p.subject, n: p.n, v: rv, m: qMax(year, p.n), at: Date.now() };
+          break;
+        }
+      }
+      if (fallback) FIRST_SCORES[g.key] = fallback;
+      else delete FIRST_SCORES[g.key];
+      changed = true;
+    }
+
+    if (changed) saveFirstScores();
+    return changed;
+  }
+
+  // 计算某道大题在「异分同题」中的旁注参考分
+  function diffMaxRefInfo(year, subject, q) {
+    if (qKind(year, q.n) !== 'big') return null;
+    const max = qMax(year, q.n);
+    const diffPeers = otherSameQuestions(year, subject, q)
+      .filter(o => qKind(year, o.q.n) === 'big' && qMax(year, o.q.n) !== max);
+    if (!diffPeers.length) return null;
+
+    const g = diffMaxGroup(year, subject, q.n);
+    const rawFirst = g ? FIRST_SCORES[g.key] : null;
+    const first = rawFirst && (() => {
+      const fr = scoreRec(year, rawFirst.s);
+      return fr && fr.big[rawFirst.n] !== undefined ? rawFirst : null;
+    })();
+    const curRec = scoreRec(year, subject);
+    const curVal = curRec ? curRec.big[q.n] : undefined;
+
+    const scored = [];
+    for (const o of diffPeers) {
+      const r = scoreRec(year, o.subject);
+      const val = r ? r.big[o.q.n] : undefined;
+      if (val === undefined) continue;
+      scored.push({
+        subject: o.subject,
+        n: o.q.n,
+        val,
+        max: qMax(year, o.q.n),
+        touched: r.touched !== false,
+        isFirst: !!(first && first.s === o.subject && first.n === o.q.n)
+      });
+    }
+
+    if (!scored.length) {
+      return {
+        hasScore: false,
+        peers: diffPeers.map(o => ({ subject: o.subject, n: o.q.n, max: qMax(year, o.q.n) }))
+      };
+    }
+
+    // 合并满分与得分均相同的异分同题（例如数二19 与数三19 同步后的同一分数），避免重复展示
+    const buckets = new Map();
+    for (const item of scored) {
+      const bk = `${item.max}|${fmtScore(item.val)}`;
+      if (!buckets.has(bk)) buckets.set(bk, []);
+      buckets.get(bk).push(item);
+    }
+
+    const refs = [];
+    for (const list of buckets.values()) {
+      const firstHit = list.find(x => x.isFirst);
+      const touchedHits = list.filter(x => x.touched);
+      const primary = firstHit || (touchedHits.length === 1 ? touchedHits[0] : list[0]);
+      let isFirst = !!firstHit;
+      let label;
+      if (firstHit) {
+        label = `${shortSubj(firstHit.subject)}${firstHit.n}`;
+      } else if (!first && curVal === undefined) {
+        isFirst = true;
+        label = touchedHits.length === 1
+          ? `${shortSubj(touchedHits[0].subject)}${touchedHits[0].n}`
+          : list.map(x => `${shortSubj(x.subject)}${x.n}`).join('/');
+      } else {
+        label = list.map(x => `${shortSubj(x.subject)}${x.n}`).join('/');
+      }
+      refs.push({
+        subject: primary.subject,
+        n: primary.n,
+        val: primary.val,
+        max: primary.max,
+        isFirst,
+        label,
+        peers: list
+      });
+    }
+    refs.sort((a, b) => (b.isFirst ? 1 : 0) - (a.isFirst ? 1 : 0) || a.subject - b.subject || a.n - b.n);
+    return { hasScore: true, refs };
+  }
+
+  // value 为 undefined 表示取消标记 / 清空该题（只同步满分一致的同题）
   function propagateScore(year, subject, n, value, onlyMissing) {
     let changed = 0;
-    for (const t of sameQuestionTargets(year, subject, n)) {
+    for (const t of sameScoreTargets(year, subject, n)) {
       const rec = scoreRec(year, t.subject);
       const isBig = qKind(year, n) === 'big';
       const cur = rec ? (isBig ? rec.big[t.n] : rec.sel[t.n]) : undefined;
@@ -700,10 +895,49 @@
     return changed;
   }
 
-  // 打开页面时补全旧记录里只在一科记过、另一科还空着的同题
+  // 打开页面时：
+  // 1）对尚未手工动过（touched=false）的卷子，剥离旧版本跨满分自动同步过来的异分大题分数，并保留原卷首次记录；
+  // 2）补全旧记录里只在一科记过、另一科满分相同却还空着的同题。
   function reconcileLoadedScores() {
     let changed = 0;
+    let firstChanged = false;
     for (const year of LOADED_YEARS) {
+      for (const subject of [1, 2, 3]) {
+        const rec = scoreRec(year, subject);
+        if (!rec || rec.touched !== false) continue;
+        for (const [nStr, val] of Object.entries(rec.big)) {
+          const n = Number(nStr);
+          const diffs = diffMaxTargets(year, subject, n);
+          if (!diffs.length) continue;
+          const sameTouched = sameScoreTargets(year, subject, n).some(t => {
+            const sr = scoreRec(year, t.subject);
+            return sr && sr.touched !== false && sr.big[t.n] === val;
+          });
+          if (sameTouched) continue;
+          const diffSrc = diffs.find(t => {
+            const sr = scoreRec(year, t.subject);
+            if (!sr || sr.touched === false) return false;
+            const sv = sr.big[t.n];
+            return sv !== undefined && Math.min(qMax(year, n), Math.max(0, sv)) === val;
+          });
+          if (!diffSrc) continue;
+          const g = diffMaxGroup(year, subject, n);
+          if (g && !FIRST_SCORES[g.key]) {
+            const sr = scoreRec(year, diffSrc.subject);
+            FIRST_SCORES[g.key] = {
+              s: diffSrc.subject,
+              n: diffSrc.n,
+              v: sr.big[diffSrc.n],
+              m: qMax(year, diffSrc.n),
+              at: Date.now()
+            };
+            firstChanged = true;
+          }
+          delete rec.big[n];
+          pruneScoreRec(year, subject);
+          changed++;
+        }
+      }
       for (const subject of [1, 2, 3]) {
         const rec = scoreRec(year, subject);
         if (!rec) continue;
@@ -715,33 +949,44 @@
         }
       }
     }
+    if (firstChanged) saveFirstScores();
     if (changed) saveScores();
     return changed;
   }
 
   function syncSameScores(year, subject) {
     let count = 0;
+    let skippedDiffMax = 0;
     const bySource = { 1: 0, 2: 0, 3: 0 };
     for (const q of (PAPERS[paperKey(year, subject)] || [])) {
       const kind = qKind(year, q.n);
+      const max = qMax(year, q.n);
+      let syncedThis = false;
+      let hasScoredDiffMax = false;
       for (const o of otherSameQuestions(year, subject, q)) {
         const src = scoreRec(year, o.subject);
         if (!src) continue;
         const val = kind === 'big' ? src.big[o.q.n] : src.sel[o.q.n];
         if (val === undefined) continue;
+        if (qMax(year, o.q.n) !== max) {
+          hasScoredDiffMax = true;
+          continue;
+        }
         const rec = ensureScoreRec(year, subject);
-        if (kind === 'big') rec.big[q.n] = Math.min(qMax(year, q.n), Math.max(0, val));
+        if (kind === 'big') rec.big[q.n] = Math.min(max, Math.max(0, val));
         else rec.sel[q.n] = val;
         count++;
         bySource[o.subject]++;
-        break; // 数二、数三都有同题时取先找到的一条
+        syncedThis = true;
+        break; // 满分相同的同题取先找到的一条
       }
+      if (!syncedThis && hasScoredDiffMax) skippedDiffMax++;
     }
     if (count) {
       pruneScoreRec(year, subject);
       saveScores();
     }
-    return { count, bySource };
+    return { count, bySource, skippedDiffMax };
   }
 
   const paperPath = (year, subject, kind) => `/pdfs/${year}/${year}-m${subject}-${kind}.pdf`;
@@ -1401,6 +1646,34 @@
   /* ── 我的成绩面板 ── */
   const attr = s => esc(s).replace(/"/g, '&quot;');
 
+  // 异分同题的旁注参考标签（mode: 'card' | 'panel'）
+  function diffMaxBadgeHTML(year, subject, q, mode) {
+    const info = diffMaxRefInfo(year, subject, q);
+    if (!info) return '';
+    const max = qMax(year, q.n);
+    if (!info.hasScore) {
+      if (mode !== 'panel') return '';
+      const peerText = info.peers.map(p => `${shortSubj(p.subject)}${p.n}`).join('/');
+      const peerMaxes = [...new Set(info.peers.map(p => `${p.max}分`))].join('/');
+      const title = `与${info.peers.map(p => `${SUBJ[p.subject]}第 ${p.n} 题（${p.max} 分）`).join('、')}同题但满分不同（本题 ${max} 分），已分开记分不自动同步`;
+      return `<span class="diffref is-empty" title="${attr(title)}">异分同题 · ${peerText}（${peerMaxes}）</span>`;
+    }
+    return info.refs.map(ref => {
+      const prefix = ref.isFirst ? '首记' : '异分';
+      const scoreTxt = `${fmtScore(ref.val)}/${ref.max}`;
+      const others = ref.peers.length > 1
+        ? `（含 ${ref.peers.map(p => `${shortSubj(p.subject)}${p.n}`).join('、')}）`
+        : '';
+      const title = ref.isFirst
+        ? `同题但满分不同：首次记录于 ${year} 年${SUBJ[ref.subject]}第 ${ref.n} 题${others}，得分 ${scoreTxt} 分；本题满分 ${max} 分，未自动同步，点击可跳转原题`
+        : `同题但满分不同：${year} 年${SUBJ[ref.subject]}第 ${ref.n} 题${others}记录 ${scoreTxt} 分；本题满分 ${max} 分，已分开记分，点击可跳转原题`;
+      if (mode === 'card') {
+        return `<button class="qscore-ref${ref.isFirst ? ' is-first' : ''}" type="button" data-jump="${year},${ref.subject},${ref.n}" title="${attr(title)}">${prefix} ${ref.label} ${scoreTxt}</button>`;
+      }
+      return `<button class="diffref${ref.isFirst ? ' is-first' : ''}" type="button" data-jump="${year},${ref.subject},${ref.n}" title="${attr(title)}">${prefix} ${ref.label} · ${scoreTxt} 分</button>`;
+    }).join('');
+  }
+
   // 逐题精析里每题都能直接记：选填只标对错，解答题按步填分
   function scoreBoxHTML(year, subject, q, opts) {
     if (!opts || !opts.score) return '';
@@ -1415,10 +1688,12 @@
       </span>`;
     }
     const v = rec ? rec.big[q.n] : undefined;
-    return `<span class="qscore" title="第 ${q.n} 题得分，与顶部「我的成绩」同步">
+    const diffBadge = diffMaxBadgeHTML(year, subject, q, 'card');
+    return `<span class="qscore" data-qscore="${year},${subject},${q.n}" title="第 ${q.n} 题得分，与顶部「我的成绩」同步">
       <span class="qscore-lab">得分</span>
       <input class="${v !== undefined ? 'has-val' : ''}" type="number" inputmode="decimal" min="0" max="${max}" step="0.5" placeholder="—" value="${v === undefined ? '' : fmtScore(v)}" data-qbig="${year},${subject},${q.n}" aria-label="第 ${q.n} 题得分，满分 ${max} 分">
       <span class="qscore-max">/ ${max}</span>
+      ${diffBadge}
     </span>`;
   }
 
@@ -1466,16 +1741,18 @@
       const max = qMax(year, q.n);
       const v = rec ? rec.big[q.n] : undefined;
       const copies = otherSameQuestions(year, subject, q).map(o => {
+        if (qMax(year, o.q.n) !== max) return '';
         const src = scoreRec(year, o.subject);
         const sv = src ? src.big[o.q.n] : undefined;
         if (sv === undefined) return '';
         return `<button class="copybtn" type="button" data-copy-big="${o.subject},${o.q.n},${q.n}" title="复制 ${SUBJ[o.subject]}第 ${o.q.n} 题的得分">同题 ${shortSubj(o.subject)} ${o.q.n} · ${fmtScore(sv)} 分</button>`;
       }).join('');
-      return `<div class="bigrow">
+      const diffRef = diffMaxBadgeHTML(year, subject, q, 'panel');
+      return `<div class="bigrow" data-bigrow="${q.n}">
         <span class="bigq">${q.n}</span>
         <span class="bigmeta"><b>${q.m}</b> · ${max} 分</span>
         <span class="biginput"><input type="number" inputmode="decimal" min="0" max="${max}" step="0.5" placeholder="—" value="${v === undefined ? '' : fmtScore(v)}" data-score-big="${q.n}" aria-label="第 ${q.n} 题得分，满分 ${max} 分"><span class="bigmax">/ ${max}</span></span>
-        ${copies}
+        ${copies}${diffRef}
       </div>`;
     }).join('');
 
@@ -1517,7 +1794,7 @@
       <div class="scorefoot">
         <span>${isMockYear(year)
           ? '点题号标记做对，再点一次标记做错。「全选」和「大题全满分」只补齐未记录的部分，不会覆盖已填分数。未标记／未填写的题目按 0 分计。'
-          : '点题号标记做对，再点一次标记做错；同题分数和用时都会自动同步到其他科目。「全选」和「大题全满分」只补齐未记录的部分，不会覆盖已填分数。未标记／未填写的题目按 0 分计。'}</span>
+          : '点题号标记做对，再点一次标记做错；满分相同的同题会自动同步分数（满分不同时分开记分，并在旁边显示首次记录的参考分），同题用时也会自动同步。「全选」和「大题全满分」只补齐未记录的部分，不会覆盖已填分数。未标记／未填写的题目按 0 分计。'}</span>
         <div class="scorefoot-btns">
           ${isMockYear(year) ? '' : '<button class="minibtn" type="button" data-score-sync title="同题已自动同步；这个按钮用于补齐以前留下的旧记录">补齐同题分数</button>'}
           <button class="minibtn danger" type="button" data-score-reset>清空本卷成绩</button>
@@ -1811,6 +2088,27 @@
       n: Number(el.dataset.scoreBig)
     };
   }
+  // 实时刷新同一页面内异分同题组的旁注参考标签（如清空首记后切换到备用首记，或在错题本/重点题同页联动）
+  function refreshDiffBadges(year, subject, n) {
+    const g = diffMaxGroup(year, subject, n);
+    if (!g) return;
+    for (const p of g.all) {
+      const q = getQ(year, p.subject, p.n);
+      if (!q) continue;
+      for (const box of appEl.querySelectorAll(`[data-qscore="${year},${p.subject},${p.n}"]`)) {
+        box.querySelectorAll('.qscore-ref').forEach(el => el.remove());
+        const html = diffMaxBadgeHTML(year, p.subject, q, 'card');
+        if (html) box.insertAdjacentHTML('beforeend', html);
+      }
+      const sc = appEl.querySelector(`[data-scorecard][data-year="${year}"][data-subject="${p.subject}"]`);
+      const row = sc && sc.querySelector(`[data-bigrow="${p.n}"]`);
+      if (row) {
+        row.querySelectorAll('.diffref').forEach(el => el.remove());
+        const html = diffMaxBadgeHTML(year, p.subject, q, 'panel');
+        if (html) row.insertAdjacentHTML('beforeend', html);
+      }
+    }
+  }
   // except：正在输入的那个框不回填，避免打断「12.」这类中间状态
   function mirrorCardScore(year, subject, n, v, except) {
     const val = v === undefined ? '' : fmtScore(v);
@@ -1818,6 +2116,13 @@
       if (el !== except && el.value !== val) el.value = val;   // 正在输入的那个框不回填
       el.classList.toggle('has-val', v !== undefined);
     }
+    for (const t of sameScoreTargets(year, subject, n)) {
+      for (const el of appEl.querySelectorAll(`[data-qbig="${year},${t.subject},${t.n}"]`)) {
+        if (el !== except && el.value !== val) el.value = val;
+        el.classList.toggle('has-val', v !== undefined);
+      }
+    }
+    refreshDiffBadges(year, subject, n);
     const card = appEl.querySelector('[data-scorecard]');
     if (card) updateScoreSums(card, year, subject);
   }
@@ -1860,6 +2165,15 @@
       const v = rec ? rec.big[n] : undefined;
       el.value = v === undefined ? '' : fmtScore(v);
       el.classList.toggle('has-val', v !== undefined);
+    }
+    for (const box of appEl.querySelectorAll('[data-qscore]')) {
+      const [y, s, n] = box.dataset.qscore.split(',').map(Number);
+      if (y !== year) continue;
+      const q = getQ(y, s, n);
+      if (!q) continue;
+      box.querySelectorAll('.qscore-ref').forEach(el => el.remove());
+      const html = diffMaxBadgeHTML(y, s, q, 'card');
+      if (html) box.insertAdjacentHTML('beforeend', html);
     }
     refreshSelButtons(year, subject);
   }
@@ -2814,12 +3128,14 @@
         return true;
       })
       .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const hasDiffMax = sameList.length > 1 && new Set(sameList.map(([, n]) => qMax(year, n))).size > 1;
     const sameTagHTML = sameList.length > 1
-      ? `<span class="same-tag" title="同年同题：${sameList.map(([s, n]) => `${SUBJ[s]}第 ${n} 题`).join('，')}（点击可跳转）">同题 ${sameList.map(([s, n]) => (
-        s === subject && n === q.n
-          ? `<span class="same-cur">${shortSubj(s)}${n}</span>`
-          : `<a class="same-link" href="?year=${year}&view=m${s}#q-${year}-${s}-${n}" data-jump="${year},${s},${n}" title="跳转到 ${year} 年${SUBJ[s]}第 ${n} 题">${shortSubj(s)}${n}</a>`
-      )).join('<span class="same-dot" aria-hidden="true">·</span>')}</span>`
+      ? `<span class="same-tag${hasDiffMax ? ' has-diffmax' : ''}" title="同年同题：${sameList.map(([s, n]) => `${SUBJ[s]}第 ${n} 题${hasDiffMax ? `（满分 ${qMax(year, n)} 分）` : ''}`).join('，')}${hasDiffMax ? '；满分不同，按各自满分分开记分' : ''}（点击可跳转）">同题 ${sameList.map(([s, n]) => {
+        const pts = hasDiffMax ? `<em class="same-pts">${qMax(year, n)}分</em>` : '';
+        return s === subject && n === q.n
+          ? `<span class="same-cur">${shortSubj(s)}${n}${pts}</span>`
+          : `<a class="same-link" href="?year=${year}&view=m${s}#q-${year}-${s}-${n}" data-jump="${year},${s},${n}" title="跳转到 ${year} 年${SUBJ[s]}第 ${n} 题${hasDiffMax ? `（满分 ${qMax(year, n)} 分）` : ''}">${shortSubj(s)}${n}${pts}</a>`;
+      }).join('<span class="same-dot" aria-hidden="true">·</span>')}</span>`
       : '';
     return `<article class="qcard${key ? ' is-key' : ''}" id="q-${year}-${subject}-${q.n}" data-lv="${lv}"${key ? ' data-key="1"' : ''}>
       <div class="qhead">
@@ -4988,18 +5304,21 @@
       let filled = 0;
       let kept = 0;
       let synced = 0;
+      let diffSkipped = 0;
       // 只补齐还没填写的大题，已经填过的分数保持原样
       for (const q of (PAPERS[paperKey(year, subject)] || [])) {
         if (qKind(year, q.n) !== 'big') continue;
         if (rec.big[q.n] !== undefined) { kept++; continue; }
         rec.big[q.n] = qMax(year, q.n);
         filled++;
+        updateFirstScore(year, subject, q.n, rec.big[q.n]);
         synced += propagateScore(year, subject, q.n, rec.big[q.n], false);
+        if (diffMaxTargets(year, subject, q.n).length) diffSkipped++;
       }
       saveScores();
       const fresh = repaintScorecard(card, year, subject);
       setScoreStatus(fresh, filled
-        ? `已补齐 ${filled} 道未填写的大题为满分，保留 ${kept} 道已有分数，可继续逐题修改${synced ? `；并同步 ${synced} 道同题` : ''}。`
+        ? `已补齐 ${filled} 道未填写的大题为满分，保留 ${kept} 道已有分数，可继续逐题修改${synced ? `；并同步 ${synced} 道同分同题` : ''}${diffSkipped ? `（${diffSkipped} 道异分同题未跨满分同步）` : ''}。`
         : `没有需要补齐的大题，${kept} 道已有分数保持不变。`);
       return;
     }
@@ -5030,11 +5349,13 @@
       const year = Number(card.dataset.year);
       const subject = Number(card.dataset.subject);
       const [srcSubject, srcN, tgtN] = scoreCopy.dataset.copyBig.split(',').map(Number);
+      if (qMax(year, srcN) !== qMax(year, tgtN)) return;
       const src = scoreRec(year, srcSubject);
       const val = src ? src.big[srcN] : undefined;
       if (val === undefined) return;
       const rec = ensureScoreRec(year, subject);
       rec.big[tgtN] = Math.min(qMax(year, tgtN), Math.max(0, val));
+      updateFirstScore(year, subject, tgtN, rec.big[tgtN]);
       const synced = propagateScore(year, subject, tgtN, rec.big[tgtN], false);
       saveScores();
       const fresh = repaintScorecard(card, year, subject);
@@ -5051,8 +5372,10 @@
       const res = syncSameScores(year, subject);
       const fresh = repaintScorecard(card, year, subject);
       setScoreStatus(fresh, res.count
-        ? `已从其他科目同步 ${res.count} 道同题成绩。`
-        : '没有找到其他科目里已记录的同题成绩。');
+        ? `已从其他科目同步 ${res.count} 道同分同题成绩${res.skippedDiffMax ? `；另有 ${res.skippedDiffMax} 道异分同题未自动同步，已保留独立记分` : ''}。`
+        : res.skippedDiffMax
+          ? `有 ${res.skippedDiffMax} 道同题因满分不同未自动同步，请按本卷满分独立填分（旁边已标出他科参考分）。`
+          : '没有找到其他科目里已记录的同题成绩。');
       return;
     }
 
@@ -5064,16 +5387,19 @@
       const subject = Number(card.dataset.subject);
       const rec = scoreRec(year, subject);
       if (!rec) return;
-      if (!window.confirm(`清空「${paperLabel(year, subject)}」的记录？其他科目的同题记录也会一并清除。`)) return;
+      if (!window.confirm(`清空「${paperLabel(year, subject)}」的记录？其他科目满分相同的同题记录也会一并清除。`)) return;
       const selNs = Object.keys(rec.sel).map(Number);
       const bigNs = Object.keys(rec.big).map(Number);
       delete SCORES[paperKey(year, subject)];
       let synced = 0;
       for (const n of selNs) synced += propagateScore(year, subject, n, undefined, false);
-      for (const n of bigNs) synced += propagateScore(year, subject, n, undefined, false);
+      for (const n of bigNs) {
+        synced += propagateScore(year, subject, n, undefined, false);
+        updateFirstScore(year, subject, n, undefined);
+      }
       saveScores();
       const fresh = repaintScorecard(card, year, subject);
-      setScoreStatus(fresh, `已清空本卷成绩${synced ? `，并同步清除 ${synced} 道同题记录` : ''}。`);
+      setScoreStatus(fresh, `已清空本卷成绩${synced ? `，并同步清除 ${synced} 道同分同题记录` : ''}。`);
       return;
     }
 
@@ -5413,13 +5739,23 @@
       rec.big[n] = clamped;
       if (clamped !== v) inp.value = fmtScore(clamped);
     }
+    updateFirstScore(year, subject, n, rec.big[n]);
     const synced = propagateScore(year, subject, n, rec.big[n], false);
+    const diffPeers = diffMaxTargets(year, subject, n);
     pruneScoreRec(year, subject);
     saveScores();
     mirrorCardScore(year, subject, n, rec.big[n], inp);
     refreshPageFloat();
     const card = appEl.querySelector('[data-scorecard]');
-    if (synced && card) setScoreStatus(card, `第 ${n} 题已自动同步到 ${synced} 道同题。`);
+    if (card) {
+      if (synced && diffPeers.length) {
+        setScoreStatus(card, `第 ${n} 题已自动同步到 ${synced} 道同分同题（${diffPeers.map(p => `${shortSubj(p.subject)}${p.n}`).join('、')} 满分不同，已分开记分）。`);
+      } else if (synced) {
+        setScoreStatus(card, `第 ${n} 题已自动同步到 ${synced} 道同题。`);
+      } else if (diffPeers.length && rec.big[n] !== undefined) {
+        setScoreStatus(card, `第 ${n} 题与 ${diffPeers.map(p => `${shortSubj(p.subject)}${p.n}`).join('、')} 同题但满分不同，已分开记分未同步。`);
+      }
+    }
   });
 
   // 选中导出的 json 文件后导入
@@ -5699,7 +6035,7 @@
   const SYNC_BANNER_KEY = 'kaoyanMath.sync.banner';
   const SYNC_HUB_URL = 'https://kaoyan.feikntn111.com/math/';
   const SYNC_MATH_URL = 'https://math.feikntn111.com/';
-  const SYNC_KEYS = [SCORE_STORE_KEY, MOCK_KEY, WRONG_KEY, NOTE_KEY, TIMER_KEY, YEAR_DONE_KEY, COUNTER_STORE_KEY];
+  const SYNC_KEYS = [SCORE_STORE_KEY, FIRST_SCORE_KEY, MOCK_KEY, WRONG_KEY, NOTE_KEY, TIMER_KEY, YEAR_DONE_KEY, COUNTER_STORE_KEY];
 
   const b64encode = str => {
     const bytes = new TextEncoder().encode(str);
@@ -5733,6 +6069,10 @@
       // 成绩走内存里的当前状态：旧格式可能还停在 localStorage 里没换算过
       if (k === SCORE_STORE_KEY) {
         if (Object.keys(SCORES).length) data[k] = JSON.stringify(SCORES);
+        continue;
+      }
+      if (k === FIRST_SCORE_KEY) {
+        if (Object.keys(FIRST_SCORES).length) data[k] = JSON.stringify(FIRST_SCORES);
         continue;
       }
       const v = localStorage.getItem(k);
@@ -5841,6 +6181,7 @@
     try { if (data[MOCK_KEY]) res.mocks = mergeMockStore(JSON.parse(data[MOCK_KEY])); } catch (e) { /* 同上 */ }
     try { if (data[WRONG_KEY]) res.wrong = mergeWrongStore(JSON.parse(data[WRONG_KEY])); } catch (e) { /* 同上 */ }
     try { if (data[NOTE_KEY]) res.extra += mergeSimpleObjStore(NOTE_KEY, JSON.parse(data[NOTE_KEY])); } catch (e) {}
+    try { if (data[FIRST_SCORE_KEY]) res.extra += mergeSimpleObjStore(FIRST_SCORE_KEY, JSON.parse(data[FIRST_SCORE_KEY])); } catch (e) {}
     try { if (data[TIMER_KEY]) res.extra += mergeSimpleObjStore(TIMER_KEY, JSON.parse(data[TIMER_KEY])); } catch (e) {}
     try { if (data[YEAR_DONE_KEY]) res.extra += mergeSimpleObjStore(YEAR_DONE_KEY, JSON.parse(data[YEAR_DONE_KEY])); } catch (e) {}
     try {
