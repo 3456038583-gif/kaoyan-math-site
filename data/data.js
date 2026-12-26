@@ -20,7 +20,12 @@ const YEAR_INFO = {
    2010/2011 的元数据就在本文件里，只有试卷数据需要另载。 */
 const LOADED_YEARS = new Set();
 const YEAR_LOADS = new Map();
-const YEAR_FILES = y => (y >= 2012 ? [`/data${y}.js?v=20261221a`, `/meta${y}.js?v=20261221a`] : [`/data${y}.js?v=20261221a`]);
+const DATA_BASE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
+  ? new URL('./', document.currentScript.src).href
+  : '/math/data/';
+const YEAR_FILES = y => (y >= 2012
+  ? [`${DATA_BASE}data${y}.js?v=20261226a`, `${DATA_BASE}meta${y}.js?v=20261226a`]
+  : [`${DATA_BASE}data${y}.js?v=20261226a`]);
 
 function loadScriptOnce(src) {
   return new Promise((resolve, reject) => {

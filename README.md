@@ -45,13 +45,11 @@ app.js            渲染与交互逻辑
 theme.css         6 套主题引擎（含 Liquid Glass）与全局组件样式
 countdown.js      28 考研倒计时 + 外观切换 + 专注计时器 + ⌘K 命令面板
 sync.js           账号鉴权与云端同步
-data.js           真题入口 + 年份清单 + 按年懒加载器
-dataYYYY.js       各年份真题题库（2010–2027）
-metaYYYY.js       各年份元信息（试卷结构、分值、重点题）
-mockdata.js       92 套 2027 模拟卷题库（2,024 题）
-counterdata.js    67 条反例大全题库
-supp.js           数一/二/三真题互刷对照表
-keymap.js         各年份重点题/真题互刷完成态索引
+data/             数学题库与元数据目录：
+                  - data.js / dataYYYY.js / metaYYYY.js（2010–2027 历年真题与元信息）
+                  - mockdata.js（92 套 2027 模拟卷题库，2,024 题）
+                  - counterdata.js（67 条反例大全题库）
+                  - supp.js / keymap.js（数一/二/三真题互刷对照表与重点题索引）
 pdfs/             真题、真题互刷与模拟卷 PDF（压缩版，不随仓库分发）
 figs/             题目与解析配图
 vendor/katex/     本地 KaTeX

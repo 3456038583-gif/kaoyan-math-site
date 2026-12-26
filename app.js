@@ -40,11 +40,12 @@
   };
 
   // 模拟卷题库体积不小（26 套卷），只在进「模拟卷」或错题本里确实有模拟卷题时才拉
+  const mathDataBase = typeof DATA_BASE === 'string' ? DATA_BASE : '/math/data/';
   let mockDataPromise = null;
   function ensureMockData() {
     if (typeof MOCK_PAPERS !== 'undefined') return Promise.resolve();
     if (mockDataPromise) return mockDataPromise;
-    mockDataPromise = loadScriptOnce('/mockdata.js?v=20261214b').catch(err => {
+    mockDataPromise = loadScriptOnce(`${mathDataBase}mockdata.js?v=20261226a`).catch(err => {
       mockDataPromise = null;
       throw err;
     });
@@ -58,7 +59,7 @@
   function ensureCounterData() {
     if (typeof COUNTER_DATA !== 'undefined') return Promise.resolve();
     if (counterDataPromise) return counterDataPromise;
-    counterDataPromise = loadScriptOnce('/counterdata.js?v=20261214c').catch(err => {
+    counterDataPromise = loadScriptOnce(`${mathDataBase}counterdata.js?v=20261226a`).catch(err => {
       counterDataPromise = null;
       throw err;
     });

@@ -12,23 +12,7 @@
   Cache-Control: public, max-age=300, stale-while-revalidate=86400
 
 # 题库数据：缓存 1 天 + 后台静默更新 7 天
-/mockdata.js
-  ! Cache-Control
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/data*.js
-  ! Cache-Control
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/meta*.js
-  ! Cache-Control
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/keymap.js
-  ! Cache-Control
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/supp.js
+/data/*
   ! Cache-Control
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
