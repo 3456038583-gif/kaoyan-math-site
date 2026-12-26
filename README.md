@@ -59,7 +59,7 @@ worker/           Cloudflare Worker 云同步后端
 wrangler.jsonc    Cloudflare Workers 静态资源配置
 ```
 
-体积更大的高清未压缩原卷见 <https://github.com/3456038583-gif/kaoyan-math-site-hd>（Releases 提供打包下载）。
+全科（数学 / 英语 / 政治）高清未压缩原卷合集 PDF 与 2027 模拟卷打包下载见主仓库表格：<https://github.com/3456038583-gif/kaoyan-hub#hd-downloads>。
 
 ## 本地运行与部署
 
